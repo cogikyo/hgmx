@@ -3,7 +3,7 @@ package auth
 import "net/url"
 
 templ root(name, script string, body templ.Component) {
-	<div class="auth" data-auth={ name }>
+	<div data-auth={ name }>
 		if script != "" {
 			<script type="module" src={ script }></script>
 		}
@@ -12,7 +12,7 @@ templ root(name, script string, body templ.Component) {
 }
 
 templ continueRoot(to string, body templ.Component) {
-	<div class="auth" data-auth="continue">
+	<div data-auth="continue">
 		<meta http-equiv="refresh" content={ "0; url=" + to }/>
 		@body
 	</div>
@@ -21,25 +21,25 @@ templ continueRoot(to string, body templ.Component) {
 templ signinBody(v SigninView) {
 	<h1>Sign in</h1>
 	if v.SignedIn != "" {
-		<p class="auth-note">You're signed in as { v.SignedIn }. Sign in again to confirm it's you.</p>
+		<p data-ui="note">You're signed in as { v.SignedIn }. Sign in again to confirm it's you.</p>
 	}
 	if v.Codes {
 		<form method="post" action="/auth/code">
 			<input type="hidden" name="next" value={ v.Next }/>
-			<label class="auth-field">
+			<label data-ui="field">
 				<span>Email</span>
 				<input type="email" name="email" value={ v.Email } autocomplete="username webauthn" required autofocus/>
 			</label>
-			<button type="submit" class="auth-primary">Email me a code</button>
+			<button type="submit" data-ui="button" data-variant="primary">Email me a code</button>
 		</form>
-		<button type="button" class="auth-secondary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
+		<button type="button" data-ui="button" data-variant="secondary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
 	} else {
-		<button type="button" class="auth-primary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
+		<button type="button" data-ui="button" data-variant="primary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
 	}
 	if v.Google {
 		<form method="post" action="/auth/google" hx-boost="false">
 			<input type="hidden" name="next" value={ v.Next }/>
-			<button type="submit" class="auth-secondary">Sign in with Google</button>
+			<button type="submit" data-ui="button" data-variant="secondary">Sign in with Google</button>
 		</form>
 	}
 	@alert(v.Problem)
@@ -47,87 +47,87 @@ templ signinBody(v SigninView) {
 
 templ continueBody(v ContinueView) {
 	<h1>Opening Google</h1>
-	<p class="auth-note"><a href={ templ.URL(v.URL) }>Continue to Google</a></p>
+	<p data-ui="note"><a href={ templ.URL(v.URL) }>Continue to Google</a></p>
 }
 
 templ codeBody(v CodeView) {
 	<h1>Check your email</h1>
 	if v.Open {
-		<p class="auth-note">We emailed a sign-in link and a 6-digit code to { v.Email }. They expire in 10 minutes.</p>
+		<p data-ui="note">We emailed a sign-in link and a 6-digit code to { v.Email }. They expire in 10 minutes.</p>
 	} else {
-		<p class="auth-note">If { v.Email } has an account here, we emailed it a sign-in link and a 6-digit code. They expire in 10 minutes.</p>
+		<p data-ui="note">If { v.Email } has an account here, we emailed it a sign-in link and a 6-digit code. They expire in 10 minutes.</p>
 	}
 	<form method="post" action="/auth/code/verify">
 		<input type="hidden" name="email" value={ v.Email }/>
 		<input type="hidden" name="next" value={ v.Next }/>
-		<label class="auth-field">
+		<label data-ui="field">
 			<span>Code</span>
 			<input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus/>
 		</label>
-		<button type="submit" class="auth-primary">Sign in</button>
+		<button type="submit" data-ui="button" data-variant="primary">Sign in</button>
 	</form>
 	@alert(v.Problem)
 	<form method="post" action="/auth/code">
 		<input type="hidden" name="email" value={ v.Email }/>
 		<input type="hidden" name="next" value={ v.Next }/>
-		<button type="submit" class="auth-secondary">Send a new code</button>
+		<button type="submit" data-ui="button" data-variant="secondary">Send a new code</button>
 	</form>
 	<a href={ templ.URL(signinPath + "?" + url.Values{"next": {v.Next}}.Encode()) }>Use a different email</a>
 }
 
 templ linkBody(v LinkView) {
 	<h1>Sign in with your link</h1>
-	<p class="auth-note">This link signs you in once. Then add a passkey so you can sign in without it.</p>
+	<p data-ui="note">This link signs you in once. Then add a passkey so you can sign in without it.</p>
 	<form method="post" action="/auth/link">
 		<input type="hidden" name="token" data-auth-link-token/>
 		<input type="hidden" name="next" value={ v.Next }/>
-		<button type="submit" class="auth-primary">Sign in</button>
+		<button type="submit" data-ui="button" data-variant="primary">Sign in</button>
 	</form>
 	@alert(v.Problem)
 }
 
 templ emailBody(v LinkView) {
 	<h1>Confirm your new email</h1>
-	<p class="auth-note">This link changes your account's email once.</p>
+	<p data-ui="note">This link changes your account's email once.</p>
 	<form method="post" action="/auth/email">
 		<input type="hidden" name="token" data-auth-link-token/>
-		<button type="submit" class="auth-primary">Confirm email</button>
+		<button type="submit" data-ui="button" data-variant="primary">Confirm email</button>
 	</form>
 	@alert(v.Problem)
 }
 
 templ accountBody(v AccountView) {
 	<h1>Account</h1>
-	<p class="auth-note">Signed in as { v.Name }</p>
+	<p data-ui="note">Signed in as { v.Name }</p>
 	@alert(v.Problem)
 	if v.Notice != "" {
-		<p class="auth-note" role="status">{ v.Notice }</p>
+		<p data-ui="note" role="status">{ v.Notice }</p>
 	}
 	<section>
 		<h2><label for="auth-username">Username</label></h2>
 		<form method="post" action="/auth/account/username">
-			<div class="auth-field">
+			<div data-ui="field">
 				<input id="auth-username" name="username" value={ v.Username } maxlength="254" autocomplete="nickname" required/>
 			</div>
-			<button type="submit" class="auth-secondary">Save</button>
+			<button type="submit" data-ui="button" data-variant="secondary">Save</button>
 		</form>
-		<p class="auth-note">Use 1–64 letters (A–Z), digits, dots, dashes or underscores—or your account email.</p>
+		<p data-ui="note">Use 1–64 letters (A–Z), digits, dots, dashes or underscores—or your account email.</p>
 	</section>
 	<section>
 		<h2>Email</h2>
 		if v.Email != "" {
-			<p class="auth-note">{ v.Email }</p>
+			<p data-ui="note">{ v.Email }</p>
 		} else {
-			<p class="auth-note">No email on this account.</p>
+			<p data-ui="note">No email on this account.</p>
 		}
 		if v.Mail {
 			if v.Recent {
 				<form method="post" action="/auth/account/email">
-					<label class="auth-field">
+					<label data-ui="field">
 						<span>New email</span>
 						<input type="email" name="email" autocomplete="email" required/>
 					</label>
-					<button type="submit" class="auth-secondary">Send confirmation link</button>
+					<button type="submit" data-ui="button" data-variant="secondary">Send confirmation link</button>
 				</form>
 			} else {
 				@reauth("to change your email")
@@ -137,46 +137,46 @@ templ accountBody(v AccountView) {
 	<section>
 		<h2>Passkeys</h2>
 		if len(v.Passkeys) == 0 {
-			<p class="auth-note">Add a passkey to sign in with your fingerprint, face or device PIN.</p>
+			<p data-ui="note">Add a passkey to sign in with your fingerprint, face or device PIN.</p>
 		}
-		<ul class="auth-passkeys">
+		<ul data-auth-list="passkeys">
 			for _, k := range v.Passkeys {
 				<li>
 					<form method="post" action={ "/auth/account/passkeys/" + k.ID + "/rename" }>
-						<label class="auth-field">
+						<label data-ui="field">
 							<span>Name</span>
 							<input name="name" value={ k.Name } maxlength="64" required/>
 						</label>
-						<button type="submit" class="auth-secondary">Rename</button>
+						<button type="submit" data-ui="button" data-variant="secondary">Rename</button>
 					</form>
-					<p class="auth-note">Added { date(k.Created) }. { used(k.Used) }</p>
+					<p data-ui="note">Added { date(k.Created) }. { used(k.Used) }</p>
 					if v.Recent && !v.KeepLast {
 						<form method="post" action={ "/auth/account/passkeys/" + k.ID + "/remove" }>
-							<button type="submit" class="auth-danger">Remove</button>
+							<button type="submit" data-ui="button" data-variant="danger">Remove</button>
 						</form>
 					}
 				</li>
 			}
 		</ul>
 		if v.KeepLast {
-			<p class="auth-note">Your only passkey can't be removed. Add another one first.</p>
+			<p data-ui="note">Your only passkey can't be removed. Add another one first.</p>
 		}
 		if v.Recent {
-			<button type="button" class="auth-primary" data-auth-passkey="register" data-next={ v.Next }>Add a passkey</button>
+			<button type="button" data-ui="button" data-variant="primary" data-auth-passkey="register" data-next={ v.Next }>Add a passkey</button>
 		} else {
 			@reauth("to add or remove passkeys")
 		}
 		if len(v.Older) > 0 {
 			<h3>Other passkeys</h3>
-			<p class="auth-note">These passkeys can't sign you in at this address.</p>
-			<ul class="auth-passkeys">
+			<p data-ui="note">These passkeys can't sign you in at this address.</p>
+			<ul data-auth-list="passkeys">
 				for _, k := range v.Older {
 					<li>
 						<p>{ k.Name }</p>
-						<p class="auth-note">Added { date(k.Created) }. { used(k.Used) }</p>
+						<p data-ui="note">Added { date(k.Created) }. { used(k.Used) }</p>
 						if v.Recent {
 							<form method="post" action={ "/auth/account/passkeys/" + k.ID + "/remove" }>
-								<button type="submit" class="auth-danger">Remove</button>
+								<button type="submit" data-ui="button" data-variant="danger">Remove</button>
 							</form>
 						}
 					</li>
@@ -189,17 +189,17 @@ templ accountBody(v AccountView) {
 			<h2>Google</h2>
 			if v.Linked {
 				if v.KeepGoogle {
-					<p class="auth-note">Google is your only way to sign in. Add a passkey before removing it.</p>
+					<p data-ui="note">Google is your only way to sign in. Add a passkey before removing it.</p>
 				} else if v.Recent {
 					<form method="post" action="/auth/account/google/remove">
-						<button type="submit" class="auth-danger">Remove Google</button>
+						<button type="submit" data-ui="button" data-variant="danger">Remove Google</button>
 					</form>
 				} else {
 					@reauth("to remove Google")
 				}
 			} else if v.Recent {
 				<form method="post" action="/auth/account/google" hx-boost="false">
-					<button type="submit" class="auth-secondary">Link Google</button>
+					<button type="submit" data-ui="button" data-variant="secondary">Link Google</button>
 				</form>
 			} else {
 				@reauth("to link Google")
@@ -208,7 +208,7 @@ templ accountBody(v AccountView) {
 	}
 	<section>
 		<h2>Sessions</h2>
-		<ul class="auth-sessions">
+		<ul data-auth-list="sessions">
 			for _, d := range v.Sessions {
 				<li>
 					<p>
@@ -217,11 +217,11 @@ templ accountBody(v AccountView) {
 							· This session
 						}
 					</p>
-					<p class="auth-note">Signed in { sessionDate(d.Created) }</p>
+					<p data-ui="note">Signed in { sessionDate(d.Created) }</p>
 					if !d.Current {
-						<p class="auth-note">Last active { date(d.Seen) }</p>
+						<p data-ui="note">Last active { date(d.Seen) }</p>
 						<form method="post" action={ "/auth/account/sessions/" + d.ID + "/revoke" }>
-							<button type="submit" class="auth-secondary">Sign out session</button>
+							<button type="submit" data-ui="button" data-variant="secondary">Sign out session</button>
 						</form>
 					}
 				</li>
@@ -229,11 +229,11 @@ templ accountBody(v AccountView) {
 		</ul>
 		if len(v.Sessions) > 1 {
 			<form method="post" action="/auth/account/signout-others">
-				<button type="submit" class="auth-secondary">Sign out other sessions</button>
+				<button type="submit" data-ui="button" data-variant="secondary">Sign out other sessions</button>
 			</form>
 		}
 		<form method="post" action="/auth/signout">
-			<button type="submit" class="auth-secondary">Sign out here</button>
+			<button type="submit" data-ui="button" data-variant="secondary">Sign out here</button>
 		</form>
 	</section>
 	if v.Delete {
@@ -241,11 +241,11 @@ templ accountBody(v AccountView) {
 			<h2>Delete account</h2>
 			if v.Recent {
 				<form method="post" action="/auth/account/delete">
-					<label class="auth-field">
+					<label data-ui="field">
 						<input type="checkbox" name="confirm" value="yes" required/>
 						<span>Permanently delete my account and passkeys</span>
 					</label>
-					<button type="submit" class="auth-danger">Delete account</button>
+					<button type="submit" data-ui="button" data-variant="danger">Delete account</button>
 				</form>
 			} else {
 				@reauth("to delete your account")
@@ -256,18 +256,18 @@ templ accountBody(v AccountView) {
 
 templ forbiddenBody(v ForbiddenView) {
 	<h1>Not allowed</h1>
-	<p class="auth-note">{ v.Name } can't open this page.</p>
+	<p data-ui="note">{ v.Name } can't open this page.</p>
 	<form method="post" action="/auth/signout">
-		<button type="submit" class="auth-secondary">Sign out</button>
+		<button type="submit" data-ui="button" data-variant="secondary">Sign out</button>
 	</form>
 }
 
 templ alert(msg string) {
-	<p class="auth-problem" role="alert" data-auth-problem>{ msg }</p>
+	<p role="alert" data-auth-problem>{ msg }</p>
 }
 
 templ reauth(purpose string) {
-	<p class="auth-note">
+	<p data-ui="note">
 		<a href={ templ.URL(signinPath + "?" + url.Values{"next": {accountPath}}.Encode()) }>Sign in again</a> { purpose }.
 	</p>
 }

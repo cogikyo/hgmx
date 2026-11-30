@@ -81,7 +81,7 @@ func TestCustomViews(t *testing.T) {
 			t.Errorf("%s: status %d, body %s; want %d containing %q", c.name, status, body, c.status, c.want)
 			continue
 		}
-		if n := strings.Count(body, "data-auth="); n != 1 || !strings.Contains(body, `<div class="auth" data-auth="`+c.root+`">`) {
+		if n := strings.Count(body, "data-auth="); n != 1 || !strings.Contains(body, `<div data-auth="`+c.root+`">`) {
 			t.Errorf("%s: %d data-auth roots, want one %q root: %s", c.name, n, c.root, body)
 		}
 		if got := strings.Count(body, `<script type="module" src="`+a.script+`">`); got != map[bool]int{false: 0, true: 1}[c.script] {

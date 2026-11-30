@@ -67,12 +67,12 @@
 //
 // # Styling and browser support
 //
-// Auth ships no CSS; the site styles these hooks:
-//   - .auth[data-auth]: page roots (signin, code, link, email, account, continue or forbidden).
-//   - .auth-field: field wrappers, including the delete confirmation.
-//   - .auth-primary, .auth-secondary and .auth-danger: action buttons.
-//   - .auth-note: supporting text; .auth-problem: error messages.
-//   - .auth-passkeys and .auth-sessions: passkey and session lists.
+// Auth ships no CSS; package ui's kit sheet and any site skin style it through these hooks:
+//   - [data-auth]: page roots (signin, code, link, email, account, continue or forbidden).
+//   - [data-ui="field"]: field wrappers, including the delete confirmation.
+//   - [data-ui="button"] with data-variant "primary", "secondary" or "danger": action buttons.
+//   - [data-ui="note"]: supporting text; [data-auth-problem]: error messages.
+//   - [data-auth-list] "passkeys" and "sessions": passkey and session lists.
 //
 // Auth serves passkey.js and loads it on the pages that need it.
 // The site's CSP must allow script-src 'self' and connect-src 'self'.
