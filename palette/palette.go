@@ -3,6 +3,7 @@ package palette
 import (
 	"fmt"
 	"io"
+	"maps"
 
 	"github.com/alltom/oklab"
 )
@@ -232,6 +233,27 @@ var motifs, mappings = func() ([]Motif, Mappings) {
 	}
 	return order, m
 }()
+
+// DefaultMappings returns a copy of the built-in motif-to-hue pairs.
+func DefaultMappings() Mappings {
+	return maps.Clone(mappings)
+}
+
+// Shade maps a motif shade to the palette color and shade behind it.
+// A listed shade such as 400 gives Alpha's 400, and 401 gives Beta's 400.
+func (m Mappings) Shade(motif Motif, shade int) (Color, int, bool) {
+	pair, ok := m[motif]
+	if !ok {
+		return "", 0, false
+	}
+	if _, ok := shadesMap[shade]; ok {
+		return pair.Alpha, shade, true
+	}
+	if _, ok := shadesMap[shade-1]; ok {
+		return pair.Beta, shade - 1, true
+	}
+	return "", 0, false
+}
 
 // === Handlers ================================================================
 
