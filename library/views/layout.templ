@@ -16,6 +16,7 @@ templ layout(s *Site, path, title string, content templ.Component) {
 			<title>{ title }</title>
 			<link rel="icon" type="image/svg+xml" href={ s.Static.URL("favicon/favicon.svg") }/>
 			<link rel="shortcut icon" href={ s.Static.URL("favicon/favicon.ico") }/>
+			@templ.Raw(s.UI.Head())
 			<link rel="stylesheet" href={ s.Static.URL("css/main.min.css") }/>
 			@templ.Raw(s.Scripts.Head())
 			@templ.Raw(s.head)

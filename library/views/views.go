@@ -9,6 +9,7 @@ import (
 	"github.com/a-h/templ"
 	"github.com/cogikyo/hgmx/scripts"
 	"github.com/cogikyo/hgmx/static"
+	"github.com/cogikyo/hgmx/ui"
 )
 
 //go:embed static
@@ -25,12 +26,17 @@ type Config struct {
 type Site struct {
 	Static  *static.Server
 	Scripts *scripts.Handler
+	UI      *ui.Handler
 	Version string
 	head    template.HTML
 }
 
 func New(c Config) (*Site, error) {
-	s := &Site{Scripts: scripts.New(scripts.Navigation), Version: c.Version, head: c.Head}
+	sheet, err := ui.New(ui.Scheme{Seed: "#222536"})
+	if err != nil {
+		return nil, err
+	}
+	s := &Site{Scripts: scripts.New(scripts.Navigation), UI: sheet, Version: c.Version, head: c.Head}
 	if c.Static != "" {
 		s.Static = static.Dev(Assets, os.DirFS(c.Static))
 		return s, nil
