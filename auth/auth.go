@@ -74,14 +74,17 @@
 //   - [data-ui="note"]: supporting text; [data-auth-problem]: error messages.
 //   - [data-auth-list] "passkeys" and "sessions": passkey and session lists.
 //
-// The same elements keep their old classes for one more cycle, then lose them:
-// .auth on roots, .auth-field, .auth-primary, .auth-secondary, .auth-danger,
-// .auth-note, .auth-problem, .auth-passkeys and .auth-sessions.
+// The old .auth and .auth-* classes stay on the same elements for one more cycle; new CSS should not target them.
 //
 // Auth serves passkey.js and loads it on the pages that need it.
 // The site's CSP must allow script-src 'self' and connect-src 'self'.
 // Passkeys need Chrome 129, Safari 18.4 or Firefox 119 or later.
 // Older browsers can use email codes in Invite and Open modes.
+//
+// Once the passkey prompt starts, every refused sign-in gets 401 or RPC Unauthenticated with "Sign-in failed. Try again."
+// The cause goes only to the server log, so a visitor cannot tell which passkeys are registered.
+// passkey.js shows server text when there is some, and otherwise its own messages.
+// A [data-auth-problem] element may word those with data-auth-cancelled, data-auth-unsupported and data-auth-failed.
 //
 // # Overriding a page
 //
@@ -92,7 +95,7 @@
 // Keep data-auth-passkey="login" or "register" buttons and their data-next.
 // Keep data-auth-link-token and data-auth-problem hooks.
 // Keep autocomplete="username webauthn" on the email input for passkey autofill.
-// Google sign-in and linking forms need hx-boost="false" for full-page navigation.
+// Sign-out, Google sign-in and linking forms need hx-boost="false" for full-page navigation, also outside these views.
 // Return only the body, with no data-auth root or script tag of its own.
 // Auth owns the root, script loading and Host.Layout call.
 package auth

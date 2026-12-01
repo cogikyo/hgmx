@@ -128,6 +128,8 @@ func (a *Auth) loginBegin(w http.ResponseWriter, r *http.Request, h *host) {
 	writeJSON(w, options)
 }
 
+// passkeyLogin answers every refused sign-in with errSignin and logs the cause.
+// A specific answer would tell a visitor which passkeys are registered here.
 func (a *Auth) passkeyLogin(ctx context.Context, c caller, cer ceremony, fresh bool, body io.Reader) (string, error) {
 	t, err := a.checkLogin(ctx, c, cer, fresh, body)
 	if _, refused := reasonOf(err); refused {
