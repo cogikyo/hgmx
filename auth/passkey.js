@@ -1,4 +1,14 @@
-const supported = () => typeof PublicKeyCredential?.parseRequestOptionsFromJSON === "function";
+const supported = () => typeof globalThis.PublicKeyCredential?.parseRequestOptionsFromJSON === "function";
+
+const messages = {
+  authCancelled: "That step wasn't completed. Try again.",
+  authUnsupported: "This browser isn't supported here. Update it or use another one.",
+  authFailed: "Something went wrong. Try again.",
+};
+
+const keys = { NotAllowedError: "authCancelled", NotSupportedError: "authUnsupported" };
+
+class Problem extends Error {}
 
 async function post(url, body, signal) {
   const res = await fetch(url, {
@@ -9,7 +19,7 @@ async function post(url, body, signal) {
   });
   if (res.status === 204) return {};
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.problem || "Something went wrong. Try again.");
+  if (!res.ok) throw data.problem ? new Problem(data.problem) : new Error(res.statusText);
   return data;
 }
 
@@ -34,8 +44,12 @@ async function register() {
 function show(el, err) {
   const problem = el.closest("[data-auth]")?.querySelector("[data-auth-problem]");
   if (!problem) return;
-  problem.textContent =
-    err.name === "NotAllowedError" ? "The passkey step wasn't completed. Try again." : err.message;
+  if (err instanceof Problem) {
+    problem.textContent = err.message;
+    return;
+  }
+  const key = keys[err.name] ?? "authFailed";
+  problem.textContent = problem.dataset[key] || messages[key];
 }
 
 let autofill;
@@ -65,7 +79,7 @@ document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-auth-passkey]");
   if (!button || button.disabled) return;
   if (!supported()) {
-    show(button, new Error("This browser can't use passkeys here. Update it or use another one."));
+    show(button, new DOMException("", "NotSupportedError"));
     return;
   }
   autofill?.abort();

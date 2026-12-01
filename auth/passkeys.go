@@ -7,6 +7,8 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -87,11 +89,11 @@ func takeCeremony(db *gorm.DB, c caller, t, kind, library string) (ceremony, boo
 }
 
 func (a *Auth) ceremony(w http.ResponseWriter, r *http.Request, h *host, kind string) (ceremony, bool) {
+	setCookie(w, ceremonyCookie, "", -time.Second)
 	cookie, err := r.Cookie(ceremonyCookie)
 	if err != nil {
 		return ceremony{}, false
 	}
-	setCookie(w, ceremonyCookie, "", -time.Second)
 	c, ok, err := takeCeremony(a.db.WithContext(r.Context()), browser(r, h), cookie.Value, kind, a.library)
 	if err != nil {
 		panic(err)
@@ -126,12 +128,28 @@ func (a *Auth) loginBegin(w http.ResponseWriter, r *http.Request, h *host) {
 	writeJSON(w, options)
 }
 
-func (a *Auth) passkeyLogin(ctx context.Context, c caller, cer ceremony, parsed *protocol.ParsedCredentialAssertionData) (string, error) {
+func (a *Auth) passkeyLogin(ctx context.Context, c caller, cer ceremony, fresh bool, body io.Reader) (string, error) {
+	t, err := a.checkLogin(ctx, c, cer, fresh, body)
+	if _, refused := reasonOf(err); refused {
+		slog.InfoContext(ctx, "auth: passkey sign-in refused", "cause", err)
+		return "", errSignin
+	}
+	return t, err
+}
+
+func (a *Auth) checkLogin(ctx context.Context, c caller, cer ceremony, fresh bool, body io.Reader) (string, error) {
+	if !fresh {
+		return "", errExpired
+	}
+	parsed, err := protocol.ParseCredentialRequestResponseBody(body)
+	if err != nil {
+		return "", fmt.Errorf("%w: unreadable response: %v", errSignin, err)
+	}
 	if !c.proves(parsed.Response.CollectedClientData.Origin) {
-		return "", errOrigin
+		return "", fmt.Errorf("%w: response from another origin", errSignin)
 	}
 	var t string
-	err := a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var u *holder
 		var load error
 		_, cred, err := a.verifier(c).ValidatePasskeyLogin(func(id, handle []byte) (webauthn.User, error) {
@@ -154,7 +172,7 @@ func (a *Auth) passkeyLogin(ctx context.Context, c caller, cer ceremony, parsed 
 			return load
 		}
 		if err != nil {
-			return errUnknown
+			return fmt.Errorf("%w: %v", errSignin, err)
 		}
 		// Validation and row-lock waits can outlive the initial expiry check.
 		if !time.Now().Before(cer.Expires) {
@@ -164,9 +182,6 @@ func (a *Auth) passkeyLogin(ctx context.Context, c caller, cer ceremony, parsed 
 			return errDenied
 		}
 		t, err = finishLogin(tx, c, u.ID, cred)
-		if errors.Is(err, pg.ErrNotFound) {
-			return errUnknown
-		}
 		return err
 	})
 	return t, err
@@ -174,16 +189,7 @@ func (a *Auth) passkeyLogin(ctx context.Context, c caller, cer ceremony, parsed 
 
 func (a *Auth) loginFinish(w http.ResponseWriter, r *http.Request, h *host) {
 	c, ok := a.ceremony(w, r, h, login)
-	if !ok {
-		problem(w, errExpired)
-		return
-	}
-	parsed, err := protocol.ParseCredentialRequestResponseBody(http.MaxBytesReader(w, r.Body, 64<<10))
-	if err != nil {
-		problem(w, errUnreadable)
-		return
-	}
-	t, err := a.passkeyLogin(r.Context(), browser(r, h), c, parsed)
+	t, err := a.passkeyLogin(r.Context(), browser(r, h), c, ok, http.MaxBytesReader(w, r.Body, 64<<10))
 	if err != nil {
 		problem(w, err)
 		return

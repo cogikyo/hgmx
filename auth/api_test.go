@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -448,6 +449,64 @@ func TestNativePasskeyOrigin(t *testing.T) {
 	g.want(g.nativeLogin(android, android, apexHost, k, apex), "unauthenticated")
 	if r := g.browserLogin(k, apkOrigin); r.status == 204 {
 		t.Fatal("browser login accepted an Android origin")
+	}
+}
+
+func TestSigninFailuresMatch(t *testing.T) {
+	g := newRig(t)
+	ios := meta(iosID, 10)
+	known := newKey("example.com")
+	g.want(g.nativeAdd(ios, g.signIn(apexHost, ios, "known@example.com", "").Token, known, apex), "")
+	g.want(g.nativeLogin(ios, ios, apexHost, known, apex), "")
+	if r := g.browserLogin(known, apex); r.status != 204 {
+		t.Fatalf("browser login %d: %s", r.status, r.body)
+	}
+	stranger, unknown := newKey("example.com"), newKey("example.com")
+	stranger.handle, unknown.handle = stranger.id, known.handle
+	stale := func() (reply, reply) {
+		cookie := hdr{"Cookie": ceremonyCookie + "=stale", "Origin": apex}
+		return g.raw(apexHost, "POST", "/auth/passkey/finish", "application/json", []byte("{}"), cookie),
+			g.rpc(apexHost, "FinishPasskeySignin", ios, &authv1.FinishPasskeySigninRequest{Ceremony: "stale", CredentialJson: []byte("{}")}, nil)
+	}
+	login := func(k *softKey, origin string) func() (reply, reply) {
+		return func() (reply, reply) {
+			return g.browserLogin(k, origin), g.nativeLogin(ios, ios, apexHost, k, origin)
+		}
+	}
+	refused := func() (reply, reply) {
+		at(g.a, apex).allow = func(User) bool { return false }
+		defer func() { at(g.a, apex).allow = nil }()
+		return login(known, apex)()
+	}
+	cases := []struct {
+		name string
+		try  func() (reply, reply)
+	}{
+		{"unknown account", login(stranger, apex)},
+		{"unknown credential", login(unknown, apex)},
+		{"refused account", refused},
+		{"other origin", login(known, apkOrigin)},
+		{"stale ceremony", stale},
+	}
+	var web, app reply
+	for i, c := range cases {
+		b, n := c.try()
+		for _, r := range []*reply{&b, &n} {
+			r.header.Del("Date")
+		}
+		if i == 0 {
+			web, app = b, n
+			if b.status != http.StatusUnauthorized || !strings.Contains(string(b.body), "Sign-in failed. Try again.") {
+				t.Fatalf("browser answer %d: %s", b.status, b.body)
+			}
+			g.want(n, "unauthenticated")
+			continue
+		}
+		for _, p := range []struct{ got, want reply }{{b, web}, {n, app}} {
+			if p.got.status != p.want.status || !bytes.Equal(p.got.body, p.want.body) || !reflect.DeepEqual(p.got.header, p.want.header) {
+				t.Errorf("%s answered %d %v %s, want %d %v %s", c.name, p.got.status, p.got.header, p.got.body, p.want.status, p.want.header, p.want.body)
+			}
+		}
 	}
 }
 

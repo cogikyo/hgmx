@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/subtle"
 	"encoding/json"
@@ -177,14 +178,7 @@ func (s *authService) FinishPasskeySignin(ctx context.Context, req *authv1.Finis
 	if err != nil {
 		return nil, fault(ctx, err)
 	}
-	if !ok {
-		return nil, fault(ctx, errExpired)
-	}
-	parsed, err := protocol.ParseCredentialRequestResponseBytes(req.GetCredentialJson())
-	if err != nil {
-		return nil, fault(ctx, errUnreadable)
-	}
-	t, err := s.a.passkeyLogin(ctx, k, cer, parsed)
+	t, err := s.a.passkeyLogin(ctx, k, cer, ok, bytes.NewReader(req.GetCredentialJson()))
 	if err != nil {
 		return nil, fault(ctx, err)
 	}

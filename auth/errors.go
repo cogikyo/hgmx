@@ -24,9 +24,7 @@ var (
 	errExpired     = errors.New("auth: ceremony or flow expired")
 	errThrottled   = errors.New("auth: too many attempts from this network")
 	errTooSoon     = errors.New("auth: address mailed too recently")
-	errUnknown     = errors.New("auth: passkey not registered")
-	errOrigin      = errors.New("auth: passkey response from another origin")
-	errUnreadable  = errors.New("auth: unreadable passkey response")
+	errSignin      = errors.New("auth: passkey sign-in refused")
 	errUnverified  = errors.New("auth: passkey could not be verified")
 	errWrongCode   = errors.New("auth: wrong code")
 	errOldCode     = errors.New("auth: code expired, replaced, or unknown")
@@ -72,9 +70,7 @@ var reasons = map[error]reason{
 	errExpired:    {status: http.StatusBadRequest, code: connect.CodeInvalidArgument, text: "That took too long. Try again."},
 	errThrottled:  {status: http.StatusTooManyRequests, code: connect.CodeResourceExhausted, text: "Too many attempts from this network. Try again later."},
 	errTooSoon:    {status: http.StatusTooManyRequests, code: connect.CodeResourceExhausted, text: "We sent an email recently. Use the latest one, or try again in a little while."},
-	errUnknown:    {status: http.StatusUnauthorized, code: connect.CodeUnauthenticated, text: "That passkey is not registered here."},
-	errOrigin:     {status: http.StatusUnauthorized, code: connect.CodeUnauthenticated, text: "That passkey response doesn't belong to this app."},
-	errUnreadable: {status: http.StatusBadRequest, code: connect.CodeInvalidArgument, text: "That passkey response was not readable."},
+	errSignin:     {status: http.StatusUnauthorized, code: connect.CodeUnauthenticated, text: "Sign-in failed. Try again."},
 	errUnverified: {status: http.StatusBadRequest, code: connect.CodeInvalidArgument, text: "The passkey couldn't be verified. Try adding it again."},
 	errWrongCode:  {status: http.StatusUnprocessableEntity, code: connect.CodeInvalidArgument, text: "That code isn't right. Check the latest email and try again."},
 	errOldCode:    {status: http.StatusUnprocessableEntity, code: connect.CodeInvalidArgument, text: "That code has expired or was replaced. Ask for a new one."},
