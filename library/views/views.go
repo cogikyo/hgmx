@@ -32,7 +32,7 @@ type Site struct {
 }
 
 func New(c Config) (*Site, error) {
-	sheet, err := ui.New(ui.Scheme{Seed: "#222536"})
+	sheet, err := ui.New(ui.Scheme{Seed: "#222536"}) // The seed behind static/css/colors.css; change both together.
 	if err != nil {
 		return nil, err
 	}

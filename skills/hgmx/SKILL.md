@@ -6,7 +6,7 @@ description: Build, change, or review a Go site that uses github.com/cogikyo/hgm
 # Build a site on hgmx
 
 hgmx is a shared Go toolkit for server-rendered sites using templ, htmx, and Tailwind.
-Each site imports the infrastructure it needs and owns its pages and copied components.
+Each site imports the infrastructure and shared UI it needs, such as sign-in, and owns its pages and copied components.
 Use **hgmx-connect** for native API contracts and service wiring, **hgmx-ios** for SwiftUI, and **hgmx-android** for Compose.
 Browser pages remain server-rendered HTML and do not consume the native API.
 

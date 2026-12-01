@@ -211,7 +211,7 @@ The `htmx/boost` check rejects literal boost values, including string expression
 - **Data for JS** goes in `data-*` attributes or `templ.JSONScript`.
 - **Context carries only request-scoped values**, such as the current path or user, read through typed getters.
   - Process constants such as the build version are package variables set once at startup.
-- **No templ `css` components**; Tailwind owns styling.
+- **No templ `css` components**; Tailwind owns site styling, and [the ui sheet](#hgmx-shared-ui) styles shared UI.
 - **Render pages with `render.HTML`**, buffered with an ETag and conditional handling for 200 GET and HEAD responses.
   - On a render error, return if the request was cancelled; otherwise panic into recovery.
   - Stream only for a measured need.
@@ -231,10 +231,11 @@ The `htmx/boost` check rejects literal boost values, including string expression
   - It starts with `@import "tailwindcss" source(none);` plus explicit `@source` for `**/*.templ` and `**/*.go`.
 - **Palette sites** import `palette` CSS output, which defines `:root` shades and `@theme` tokens.
   - Generate from one hex seed.
-  - Shared components use semantic utilities only.
+  - Copied components use semantic utilities only.
 - **Single-brand sites** without generated palettes use brand-named `@theme` tokens.
   - Semantic names would only add indirection there.
 - **Each colour has one definition.** JS reads tokens with `getComputedStyle` instead of repeating hex values.
+  - The ui sheet is the exception: its `ui.Scheme` renders its own colours, so give it the seed behind `colors.css`.
 - **Classes built in Go are complete literals** chosen by map or branch, so Tailwind's scan finds them.
   - Class lists use templ's list form, never `+` concatenation.
 
@@ -429,7 +430,7 @@ site/
 │   └── init/               # optional pre/ and post/ SQL
 └── views/                  # embedded static files and page shell
     ├── pages/<name>/       # templ and view-model types
-    └── components/<name>/  # copied and site-owned components
+    └── components/<name>/  # site-owned components
 ```
 
 `cmd/server` wires the store and `views.New` through `routes.New(*store.Store, *views.Site) *http.ServeMux` in `routes/routes.go`.
@@ -636,6 +637,7 @@ For a first install, run `go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master`.
 `go tool hgmx skills` writes them to `.agents/skills/<name>/` and records a SHA-256 of each written file in `.agents/skills/hgmx.sum`, in `sha256sum` format.
 When `.claude/` exists, it also links `.claude/skills/<name>` to the skill folder, relative to the physical `.claude/skills/` folder.
 `go tool hgmx update` runs it after the module bump.
+When a bump changes a skill, `hgmx-skills` reports the site's copies stale until that sync runs.
 
 Put site-specific guidance in `SITE.md` beside a skill; hgmx never writes or removes it.
 Edited managed files or conflicting unowned files stop the sync before skill files are changed.
@@ -832,15 +834,15 @@ A missing reason, unknown rule or unused ignore is a finding; remove the directi
 
 ## Components
 
-Copy styled components; import infrastructure.
+Import shared UI and infrastructure from hgmx; copy only what the site owns.
 
-- **Copied and owned by the site:** templ markup, variant-to-class maps and the component's behaviour JS.
-  - Copies use semantic tokens, so restyling rarely needs edits.
-- **Imported as Go modules:** infrastructure, and any small helper a copied component calls.
+- **Imported as Go modules:** infrastructure, shared UI such as sign-in, and any small helper a copied component calls.
   - Copied helpers drift out of step with the module, so helpers stay imported.
+- **Copied and owned by the site:** its own components' templ markup, variant-to-class maps and behaviour JS, and its icons.
+  - Copies use semantic tokens, so restyling rarely needs edits.
 - **A component moves into hgmx** only when a second site needs it.
 
-The infrastructure packages are:
+The packages are:
 
 - **`cli`** owns site subcommand dispatch, exit codes and signal contexts.
 - **`server`** owns HTTP composition, recovery, version reloads and shutdown.
@@ -854,6 +856,7 @@ The infrastructure packages are:
 - **`clientip`** resolves client addresses behind `HGMX_TRUSTED_PROXY`.
 - **`static`** serves the site's files at set-hash URLs or fixed root URLs.
 - **`scripts`** serves selected scripts and navigation support with ordered head tags.
+- **`ui`** serves the shared stylesheet for hgmx's UI, such as sign-in, with the site's colours.
 - **`webapp`** serves the install manifest and icons.
 - **`palette`** generates OKLCH shades and semantic colour tokens from one seed.
 - **`icons/glyph`** renders icon sets and serves hover-animation assets.
@@ -863,6 +866,19 @@ Import `icons/glyph` for the runtime and copy selected icons with `go tool hgmx 
 Put the selected handlers' `Head()` output in the document head.
 It returns `template.HTML`, which html/template renders as-is and templ takes as `@templ.Raw(...)`.
 The glyph handler's `Head()` belongs after the `scripts.Motion` tag; `glyph.Hover` also needs hyperscript.
+
+### hgmx: Shared UI
+
+**Link the ui sheet before the site's stylesheet.**
+Build a `ui.Handler` with `ui.New` from the site's `ui.Scheme`, mount it at `ui.Path`, and put its `Head()` before the link to `main.min.css`.
+The sheet declares the cascade layer order and puts every rule in `@layer ui`, so it must load first; site utilities and unlayered site rules still win.
+The scaffold from `go tool hgmx init` already does this.
+The sheet's headings use `--font-display` from the site's theme.
+
+**Style sign-in through its hooks.**
+`auth` marks its pages with `data-auth`, `data-ui` and `data-auth-list` attributes, listed in its package docs.
+`ui.Scheme` sets only colours; any other change to the look is site CSS on these hooks.
+The old `auth` and `auth-*` classes stay on the same elements for one more cycle, then go away; new CSS should not target them.
 
 ### hgmx: Icons Source
 
