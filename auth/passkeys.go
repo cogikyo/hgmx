@@ -133,7 +133,11 @@ func (a *Auth) loginBegin(w http.ResponseWriter, r *http.Request, h *host) {
 func (a *Auth) passkeyLogin(ctx context.Context, c caller, cer ceremony, fresh bool, body io.Reader) (string, error) {
 	t, err := a.checkLogin(ctx, c, cer, fresh, body)
 	if _, refused := reasonOf(err); refused {
-		slog.InfoContext(ctx, "auth: passkey sign-in refused", "cause", err)
+		level := slog.LevelDebug
+		if fresh {
+			level = slog.LevelInfo
+		}
+		slog.Log(ctx, level, "auth: passkey sign-in refused", "cause", err)
 		return "", errSignin
 	}
 	return t, err
