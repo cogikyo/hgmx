@@ -366,18 +366,22 @@ func (g *rig) nativeLogin(begin, finish hdr, host string, k *softKey, origin str
 	return g.rpc(host, "FinishPasskeySignin", finish, &authv1.FinishPasskeySigninRequest{Ceremony: b.Options.Ceremony, CredentialJson: k.get(g.t, b.Options.PublicKeyOptionsJson, origin)}, nil)
 }
 
-func (g *rig) browserLogin(k *softKey, origin string) reply {
+func (g *rig) browserBegin() (options []byte, ceremony string) {
 	r := g.raw(apexHost, "POST", "/auth/passkey/begin", "", nil, nil)
 	if r.status != 200 {
 		g.t.Fatalf("browser begin %d", r.status)
 	}
-	var ceremony string
 	for _, c := range (&http.Response{Header: r.header}).Cookies() {
 		if c.Name == ceremonyCookie {
 			ceremony = c.Value
 		}
 	}
-	return g.raw(apexHost, "POST", "/auth/passkey/finish", "application/json", k.get(g.t, r.body, origin), hdr{"Cookie": ceremonyCookie + "=" + ceremony, "Origin": apex})
+	return r.body, ceremony
+}
+
+func (g *rig) browserLogin(k *softKey, origin string) reply {
+	options, ceremony := g.browserBegin()
+	return g.raw(apexHost, "POST", "/auth/passkey/finish", "application/json", k.get(g.t, options, origin), hdr{"Cookie": ceremonyCookie + "=" + ceremony, "Origin": apex})
 }
 
 func (g *rig) browserAdd(cookie string, k *softKey, origin string) reply {
@@ -463,10 +467,19 @@ func TestSigninFailuresMatch(t *testing.T) {
 	}
 	stranger, unknown := newKey("example.com"), newKey("example.com")
 	stranger.handle, unknown.handle = stranger.id, known.handle
-	stale := func() (reply, reply) {
-		cookie := hdr{"Cookie": ceremonyCookie + "=stale", "Origin": apex}
-		return g.raw(apexHost, "POST", "/auth/passkey/finish", "application/json", []byte("{}"), cookie),
-			g.rpc(apexHost, "FinishPasskeySignin", ios, &authv1.FinishPasskeySigninRequest{Ceremony: "stale", CredentialJson: []byte("{}")}, nil)
+	finish := func(ceremony, cookie string) (reply, reply) {
+		h := hdr{"Origin": apex}
+		if cookie != "" {
+			h["Cookie"] = ceremonyCookie + "=" + cookie
+		}
+		return g.raw(apexHost, "POST", "/auth/passkey/finish", "application/json", []byte("{}"), h),
+			g.rpc(apexHost, "FinishPasskeySignin", ios, &authv1.FinishPasskeySigninRequest{Ceremony: ceremony, CredentialJson: []byte("{}")}, nil)
+	}
+	unreadable := func() (reply, reply) {
+		var b authv1.BeginPasskeySigninResponse
+		g.want(g.rpc(apexHost, "BeginPasskeySignin", ios, &authv1.BeginPasskeySigninRequest{}, &b), "")
+		_, cookie := g.browserBegin()
+		return finish(b.Options.Ceremony, cookie)
 	}
 	login := func(k *softKey, origin string) func() (reply, reply) {
 		return func() (reply, reply) {
@@ -486,7 +499,9 @@ func TestSigninFailuresMatch(t *testing.T) {
 		{"unknown credential", login(unknown, apex)},
 		{"refused account", refused},
 		{"other origin", login(known, apkOrigin)},
-		{"stale ceremony", stale},
+		{"stale ceremony", func() (reply, reply) { return finish("stale", "stale") }},
+		{"no ceremony", func() (reply, reply) { return finish("", "") }},
+		{"unreadable response", unreadable},
 	}
 	var web, app reply
 	for i, c := range cases {
@@ -500,6 +515,9 @@ func TestSigninFailuresMatch(t *testing.T) {
 				t.Fatalf("browser answer %d: %s", b.status, b.body)
 			}
 			g.want(n, "unauthenticated")
+			if !strings.Contains(string(n.body), "Sign-in failed. Try again.") {
+				t.Fatalf("app answer: %s", n.body)
+			}
 			continue
 		}
 		for _, p := range []struct{ got, want reply }{{b, web}, {n, app}} {
