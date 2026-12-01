@@ -952,7 +952,7 @@ func accountBody(v AccountView) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 89, "<form method=\"post\" action=\"/auth/signout\"><button type=\"submit\" class=\"auth-secondary\" data-ui=\"button\" data-variant=\"secondary\">Sign out here</button></form></section>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 89, "<form method=\"post\" action=\"/auth/signout\" hx-boost=\"false\"><button type=\"submit\" class=\"auth-secondary\" data-ui=\"button\" data-variant=\"secondary\">Sign out here</button></form></section>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -1011,7 +1011,7 @@ func forbiddenBody(v ForbiddenView) templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 94, " can't open this page.</p><form method=\"post\" action=\"/auth/signout\"><button type=\"submit\" class=\"auth-secondary\" data-ui=\"button\" data-variant=\"secondary\">Sign out</button></form>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 94, " can't open this page.</p><form method=\"post\" action=\"/auth/signout\" hx-boost=\"false\"><button type=\"submit\" class=\"auth-secondary\" data-ui=\"button\" data-variant=\"secondary\">Sign out</button></form>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

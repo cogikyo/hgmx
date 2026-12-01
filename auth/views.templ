@@ -232,7 +232,7 @@ templ accountBody(v AccountView) {
 				<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Sign out other sessions</button>
 			</form>
 		}
-		<form method="post" action="/auth/signout">
+		<form method="post" action="/auth/signout" hx-boost="false">
 			<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Sign out here</button>
 		</form>
 	</section>
@@ -257,7 +257,7 @@ templ accountBody(v AccountView) {
 templ forbiddenBody(v ForbiddenView) {
 	<h1>Not allowed</h1>
 	<p class="auth-note" data-ui="note">{ v.Name } can't open this page.</p>
-	<form method="post" action="/auth/signout">
+	<form method="post" action="/auth/signout" hx-boost="false">
 		<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Sign out</button>
 	</form>
 }
