@@ -93,7 +93,7 @@ class Session(
 
     suspend fun <T> signIn(rpc: suspend (Headers) -> ResponseMessage<T>, grant: (T) -> SessionGrant) {
         var previous: String? = null
-        exchange(rpc) {
+        exchange(rpc, anonymous = true) {
             val g = grant(it)
             withContext(Dispatchers.IO) { tokens.write(g.token) }
             previous = token
@@ -155,6 +155,7 @@ class Session(
 
     private suspend fun <T> exchange(
         rpc: suspend (Headers) -> ResponseMessage<T>,
+        anonymous: Boolean = false,
         commit: suspend (T) -> Unit = {},
     ): T {
         val (sent, headers) = lock.withLock { generation to api.headers(token) }
@@ -163,7 +164,7 @@ class Session(
             if (sent != generation) throw CancellationException("The session changed during this call.")
             when (response) {
                 is ResponseMessage.Success -> response.message.also { commit(it) }
-                is ResponseMessage.Failure -> throw problem(response.cause, signedIn = headers.containsKey("Authorization"))
+                is ResponseMessage.Failure -> throw problem(response.cause, signedIn = !anonymous && headers.containsKey("Authorization"))
             }
         }
     }

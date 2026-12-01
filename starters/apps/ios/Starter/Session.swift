@@ -89,7 +89,7 @@ final class Session {
 
     func signIn<T>(_ rpc: (Headers) async -> ResponseMessage<T>, grant: (T) -> Hgmx_Auth_V1_SessionGrant) async throws {
         var previous: String?
-        try await exchange(rpc) {
+        try await exchange(rpc, anonymous: true) {
             let g = grant($0)
             try self.tokens.write(g.token)
             previous = self.token
@@ -156,6 +156,7 @@ final class Session {
     @discardableResult
     private func exchange<T>(
         _ rpc: (Headers) async -> ResponseMessage<T>,
+        anonymous: Bool = false,
         commit: (T) throws -> Void = { _ in }
     ) async throws -> T {
         let sent = generation
@@ -169,7 +170,7 @@ final class Session {
             try commit(message)
             return message
         case .failure(let error):
-            throw problem(error, signedIn: headers["Authorization"] != nil)
+            throw problem(error, signedIn: !anonymous && headers["Authorization"] != nil)
         }
     }
 

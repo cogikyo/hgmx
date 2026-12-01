@@ -103,6 +103,20 @@ struct SessionTests {
         #expect(tokens.read() == nil)
     }
 
+    @Test func refusedSignInKeepsSession() async throws {
+        let session = try await signedIn()
+        let error = ConnectError(code: .unauthenticated, message: "Sign-in failed. Try again.")
+        await #expect(throws: Problem("Sign-in failed. Try again.")) {
+            try await session.signIn({ headers -> ResponseMessage<Hgmx_Auth_V1_VerifyCodeResponse> in
+                #expect(headers["Authorization"] != nil)
+                return ResponseMessage(result: .failure(error))
+            }) { $0.grant }
+        }
+        #expect(session.account?.id == "a")
+        #expect(tokens.read() == "first")
+        tokens.clear()
+    }
+
     @Test func typedDetailsSteer() async throws {
         let session = try await signedIn()
         var again = Hgmx_Auth_V1_SignInAgain()

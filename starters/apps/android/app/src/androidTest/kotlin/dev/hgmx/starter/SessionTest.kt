@@ -146,6 +146,23 @@ class SessionTest {
     }
 
     @Test
+    fun refusedSignInKeepsTheSession() = runBlocking {
+        session.signIn({ success(VerifyCodeResponse.newBuilder().setGrant(grant()).build()) }) { it.grant }
+        val refusal = ConnectException(Code.UNAUTHENTICATED, "Sign-in failed. Try again.")
+        val problem = assertThrows(Problem::class.java) {
+            runBlocking {
+                session.signIn<VerifyCodeResponse>({
+                    assertTrue(it.containsKey("Authorization"))
+                    ResponseMessage.Failure(refusal, emptyMap(), emptyMap())
+                }) { it.grant }
+            }
+        }
+        assertEquals("Sign-in failed. Try again.", problem.message)
+        assertTrue(session.gate.value is Gate.SignedIn)
+        assertEquals(token, tokens.read())
+    }
+
+    @Test
     fun typedDetailsSteerTheApp() = runBlocking {
         val reauth = assertThrows(Problem::class.java) {
             runBlocking { session.call<GetAccountResponse> { failure("hgmx.auth.v1.SignInAgain", SignInAgain.newBuilder().setMessage("Sign in again to continue.").build()) } }
