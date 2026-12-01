@@ -1,6 +1,6 @@
-@layer properties, theme, base, kit, components, utilities;
+@layer properties, theme, base, ui, components, utilities;
 
-@layer kit {
+@layer ui {
   [data-auth] {
     display: flex;
     flex-direction: column;

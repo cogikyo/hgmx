@@ -1,6 +1,6 @@
-// Package ui serves hgmx's component kit: one shared stylesheet and each app's color scheme.
+// Package ui serves hgmx's ui sheet: one shared stylesheet and each app's color scheme.
 //
-// kit.css declares the cascade layer order and puts every kit rule in layer kit.
+// ui.css declares the cascade layer order and puts every rule in layer ui.
 // It reads colors only from --ui-* custom properties, which [Scheme] renders into scheme.css.
 // Link both through [Handler.Head] before the site's Tailwind stylesheet.
 package ui
@@ -21,8 +21,8 @@ import (
 	"github.com/cogikyo/hgmx/static"
 )
 
-//go:embed kit.css
-var kit []byte
+//go:embed ui.css
+var sheet []byte
 
 // Path is the URL prefix to mount a [Handler] at.
 const Path = "/ui/"
@@ -30,7 +30,7 @@ const Path = "/ui/"
 var (
 	comment = regexp.MustCompile(`(?s)/\*.*?\*/`)
 	use     = regexp.MustCompile(`var\(\s*--ui-([a-z0-9-]+)\s*[,)]`)
-	names   = scan(kit)
+	names   = scan(sheet)
 	aliases = map[string]string{
 		"text-strong":  "surface-50",
 		"text-heading": "surface-100",
@@ -45,26 +45,26 @@ var (
 	}
 )
 
-func scan(sheet []byte) []string {
+func scan(src []byte) []string {
 	var out []string
-	for _, m := range use.FindAllSubmatch(comment.ReplaceAll(sheet, []byte(" ")), -1) {
+	for _, m := range use.FindAllSubmatch(comment.ReplaceAll(src, []byte(" ")), -1) {
 		out = append(out, string(m[1]))
 	}
 	slices.Sort(out)
 	return slices.Compact(out)
 }
 
-// Scheme is one app's colors for the kit.
-// Each name the kit uses resolves from Exact, then Names, then the kit's default shade of Seed's palette.
+// Scheme is one app's colors for the ui sheet.
+// Each name the sheet uses resolves from Exact, then Names, then the sheet's default shade of Seed's palette.
 // Motif shades follow palette numbering: primary-400 is the Alpha hue's 400, primary-401 the Beta hue's.
 type Scheme struct {
-	// Seed is the palette seed hex; leave it empty only when Exact covers every kit name.
+	// Seed is the palette seed hex; leave it empty only when Exact covers every sheet name.
 	Seed string
 	// Motifs replaces motif-to-hue pairs by motif; others keep [palette.DefaultMappings].
 	Motifs palette.Mappings
-	// Names re-aliases kit names onto palette shades, such as "surface-50" or "primary-401".
+	// Names re-aliases sheet names onto palette shades, such as "surface-50" or "primary-401".
 	Names map[string]string
-	// Exact sets kit names to CSS colors outside the palette; a name set here may not appear in Names.
+	// Exact sets sheet names to CSS colors outside the palette; a name set here may not appear in Names.
 	Exact map[string]string
 }
 
@@ -91,7 +91,7 @@ func (s Scheme) css() ([]byte, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Names)) {
 		if !slices.Contains(names, name) {
-			return nil, fmt.Errorf("ui: Scheme.Names: %q is not a kit name", name)
+			return nil, fmt.Errorf("ui: Scheme.Names: %q is not a sheet name", name)
 		}
 		if _, ok := s.Exact[name]; ok {
 			return nil, fmt.Errorf("ui: Scheme.Names[%q]: also set in Scheme.Exact", name)
@@ -102,7 +102,7 @@ func (s Scheme) css() ([]byte, error) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(s.Exact)) {
 		if !slices.Contains(names, name) {
-			return nil, fmt.Errorf("ui: Scheme.Exact: %q is not a kit name", name)
+			return nil, fmt.Errorf("ui: Scheme.Exact: %q is not a sheet name", name)
 		}
 		if err := check(s.Exact[name]); err != nil {
 			return nil, fmt.Errorf("ui: Scheme.Exact[%q]: %w", name, err)
@@ -151,7 +151,7 @@ func check(c string) error {
 	return nil
 }
 
-// Handler serves kit.css and the scheme's scheme.css with matching link tags.
+// Handler serves ui.css and the scheme's scheme.css with matching link tags.
 // Mount it at [Path] without http.StripPrefix.
 type Handler struct {
 	*static.Server
@@ -164,15 +164,15 @@ func New(s Scheme) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
-	h := &Handler{Server: static.Map(Path, map[string][]byte{"kit.css": kit, "scheme.css": css})}
-	sheet, _ := h.URL("kit.css")
+	h := &Handler{Server: static.Map(Path, map[string][]byte{"ui.css": sheet, "scheme.css": css})}
+	base, _ := h.URL("ui.css")
 	colors, _ := h.URL("scheme.css")
-	h.head = template.HTML(fmt.Sprintf("<link rel=\"stylesheet\" href=\"%s\">\n<link rel=\"stylesheet\" href=\"%s\">", sheet, colors))
+	h.head = template.HTML(fmt.Sprintf("<link rel=\"stylesheet\" href=\"%s\">\n<link rel=\"stylesheet\" href=\"%s\">", base, colors))
 	return h, nil
 }
 
-// Head returns the kit and scheme link tags for the document head.
-// Put them before the site's Tailwind stylesheet so the kit's layer order comes first.
+// Head returns the ui and scheme link tags for the document head.
+// Put them before the site's Tailwind stylesheet so the sheet's layer order comes first.
 func (h *Handler) Head() template.HTML {
 	return h.head
 }
