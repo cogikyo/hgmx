@@ -20,10 +20,11 @@ func TestSchemeGolden(t *testing.T) {
 	if !ok {
 		t.Fatal("profile.css has no colour block")
 	}
-	golden(t, filepath.Join("testdata", "scheme.css"), []byte(block+"}\n"))
+	golden(t, filepath.Join("testdata", "scheme.css"), []byte(block+"}\n"),
+		"the house colours changed; if you changed color in ui/house.json on purpose, rewrite the file with go test ./ui -run TestSchemeGolden -update")
 }
 
-func golden(t *testing.T, path string, got []byte) {
+func golden(t *testing.T, path string, got []byte, fix string) {
 	t.Helper()
 	if *update {
 		if err := os.WriteFile(path, got, 0o644); err != nil {
@@ -43,7 +44,7 @@ func golden(t *testing.T, path string, got []byte) {
 	for i < min(len(g), len(w))-1 && g[i] == w[i] {
 		i++
 	}
-	t.Errorf("%s: %d bytes, want %d; line %d differs:\n got %q\nwant %q\nrerun with -update to accept", path, len(got), len(want), i+1, g[i], w[i])
+	t.Errorf("%s: %d bytes, want %d; line %d differs:\n got %q\nwant %q\n%s", path, len(got), len(want), i+1, g[i], w[i], fix)
 }
 
 func served(t *testing.T, p Profile) string {
@@ -89,19 +90,19 @@ func TestRoles(t *testing.T) {
 }
 
 func TestHandler(t *testing.T) {
-	bad := House()
+	bad := fixture
 	bad.Radius.Control = -1
 	if _, err := New(bad); err == nil {
 		t.Error("New accepted radius.control -1")
 	}
-	none := House()
+	none := fixture
 	none.Ground = Ground{Recipe: "none"}
 	if h, err := New(none); err != nil {
 		t.Error(err)
 	} else if _, err := h.URL("grain.svg"); err == nil {
 		t.Error("recipe none serves grain.svg")
 	}
-	h, err := New(House())
+	h, err := New(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
