@@ -278,7 +278,9 @@ func devCmd(args []string) (code int) {
 	for _, a := range args {
 		run += " '" + strings.ReplaceAll(a, "'", `'\''`) + "'"
 	}
-	err = generatecmd.Run(ctx, os.Stdout, os.Stderr, []string{"-path", s.dir, "-watch", "-open-browser=false", "-cmd", run})
+	// templ's default pattern, plus views/profile.json, which views/views.go embeds.
+	watch := `(.+\.go$)|(.+\.templ$)|(^` + regexp.QuoteMeta(s.path("views/profile.json")) + `$)`
+	err = generatecmd.Run(ctx, os.Stdout, os.Stderr, []string{"-path", s.dir, "-watch", "-watch-pattern", watch, "-open-browser=false", "-cmd", run})
 	failed := err != nil && ctx.Err() == nil
 	if failed {
 		log.Error("templ watch failed", slog.String("error", err.Error()))

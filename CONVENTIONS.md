@@ -695,7 +695,7 @@ The `hgmx-skills` rule in `go tool hgmx check` fails on missing, stale, edited o
 | `go tool hgmx init`                 | Write `.gitignore`, `cmd/server/main.go`, credentials, routes, store and views   |
 | `go tool hgmx init apps <platform>` | Copy the `android` or `ios` starter into `apps/` with site identity              |
 | `go tool hgmx gen`                  | Generate templ, minified CSS, [`roles.css`](#hgmx-shared-ui) and app contracts   |
-| `go tool hgmx dev [-- site flags…]` | Watch templ and CSS; restart `go run ./cmd/server -static views/static`          |
+| `go tool hgmx dev [-- site flags…]` | Watch Go, templ, CSS, profile; rerun `go run ./cmd/server -static views/static`  |
 | `go tool hgmx fmt`                  | Format Go and templ files                                                        |
 | `go tool hgmx migrate …`            | Run `go run ./cmd/server migrate …` for development                              |
 | `go tool hgmx credentials`          | Build the site and write `credentials.json`                                      |
