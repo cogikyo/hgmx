@@ -2,6 +2,9 @@ package ui
 
 import (
 	"bytes"
+	"flag"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -9,6 +12,39 @@ import (
 
 	"github.com/cogikyo/hgmx/palette"
 )
+
+var update = flag.Bool("update", false, "rewrite testdata golden files")
+
+func TestSchemeGolden(t *testing.T) {
+	css, err := Scheme{Seed: "#222536"}.css()
+	if err != nil {
+		t.Fatal(err)
+	}
+	golden(t, filepath.Join("testdata", "scheme.css"), css)
+}
+
+func golden(t *testing.T, path string, got []byte) {
+	t.Helper()
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Equal(got, want) {
+		return
+	}
+	g, w := strings.SplitAfter(string(got), "\n"), strings.SplitAfter(string(want), "\n")
+	i := 0
+	for i < min(len(g), len(w))-1 && g[i] == w[i] {
+		i++
+	}
+	t.Errorf("%s: %d bytes, want %d; line %d differs:\n got %q\nwant %q\nrerun with -update to accept", path, len(got), len(want), i+1, g[i], w[i])
+}
 
 func TestScheme(t *testing.T) {
 	const seed = "#222536"

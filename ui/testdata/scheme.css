@@ -1,0 +1,19 @@
+:root {
+  --ui-delete-400: oklch(0.75 0.172 015.01);
+  --ui-error-300: oklch(0.80 0.130 028.30);
+  --ui-error-401: oklch(0.74 0.169 021.96);
+  --ui-focus: oklch(0.74 0.140 255.03);
+  --ui-inset: oklch(0.21 0.024 276.31);
+  --ui-line: oklch(0.85 0.032 276.31);
+  --ui-line-field: oklch(0.67 0.067 276.31);
+  --ui-link-400: oklch(0.78 0.137 147.50);
+  --ui-link-401: oklch(0.80 0.114 159.11);
+  --ui-on-primary: oklch(0.21 0.024 276.31);
+  --ui-primary-400: oklch(0.74 0.140 255.03);
+  --ui-primary-401: oklch(0.71 0.155 262.06);
+  --ui-text-button: oklch(0.90 0.040 276.31);
+  --ui-text-heading: oklch(0.93 0.044 276.31);
+  --ui-text-label: oklch(0.87 0.036 276.31);
+  --ui-text-muted: oklch(0.72 0.059 276.31);
+  --ui-text-strong: oklch(0.98 0.048 276.31);
+}
