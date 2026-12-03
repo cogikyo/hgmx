@@ -13,7 +13,9 @@ import (
 	"image/color"
 	"image/png"
 	"math"
+	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/cogikyo/hgmx/static"
 	"golang.org/x/image/draw"
@@ -43,6 +45,17 @@ type App struct {
 	Background string
 	// Icon is a square PNG of at least 512 px per side.
 	Icon []byte
+	// ShareTarget adds a share_target to the manifest; nil leaves it out.
+	ShareTarget *ShareTarget
+}
+
+// ShareTarget lets the installed app receive files from the phone's share sheet.
+// The browser POSTs them as multipart/form-data to Action in the form field "files".
+type ShareTarget struct {
+	// Action is a required root-relative path where the site handles that POST.
+	Action string
+	// Accept is a required list of MIME types or file extensions.
+	Accept []string
 }
 
 // Handler serves the manifest and icons under [Path].
@@ -53,16 +66,33 @@ type Handler struct {
 }
 
 type manifest struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	ShortName       string `json:"short_name,omitempty"`
-	Description     string `json:"description,omitempty"`
-	StartURL        string `json:"start_url"`
-	Scope           string `json:"scope"`
-	Display         string `json:"display"`
-	ThemeColor      string `json:"theme_color"`
-	BackgroundColor string `json:"background_color"`
-	Icons           []icon `json:"icons"`
+	ID              string       `json:"id"`
+	Name            string       `json:"name"`
+	ShortName       string       `json:"short_name,omitempty"`
+	Description     string       `json:"description,omitempty"`
+	StartURL        string       `json:"start_url"`
+	Scope           string       `json:"scope"`
+	Display         string       `json:"display"`
+	ThemeColor      string       `json:"theme_color"`
+	BackgroundColor string       `json:"background_color"`
+	Icons           []icon       `json:"icons"`
+	ShareTarget     *shareTarget `json:"share_target,omitempty"`
+}
+
+type shareTarget struct {
+	Action  string      `json:"action"`
+	Method  string      `json:"method"`
+	Enctype string      `json:"enctype"`
+	Params  shareParams `json:"params"`
+}
+
+type shareParams struct {
+	Files []shareFile `json:"files"`
+}
+
+type shareFile struct {
+	Name   string   `json:"name"`
+	Accept []string `json:"accept"`
 }
 
 type icon struct {
@@ -88,6 +118,10 @@ func New(a App) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("webapp: icon: %w", err)
 	}
+	share, err := parseShareTarget(a.ShareTarget)
+	if err != nil {
+		return nil, fmt.Errorf("webapp: share target: %w", err)
+	}
 	round, square := extent(src, bg)
 
 	m := manifest{
@@ -100,6 +134,7 @@ func New(a App) (*Handler, error) {
 		Display:         "standalone",
 		ThemeColor:      a.Theme,
 		BackgroundColor: a.Background,
+		ShareTarget:     share,
 	}
 	images := map[string]image.Image{"apple-touch-icon.png": inset(src, 180, bg, touchBox/square)}
 	for _, size := range []int{192, 512} {
@@ -147,6 +182,37 @@ func New(a App) (*Handler, error) {
 // Head returns manifest, apple-touch-icon and theme-colour tags for the head.
 func (h *Handler) Head() template.HTML {
 	return h.head
+}
+
+func parseShareTarget(s *ShareTarget) (*shareTarget, error) {
+	if s == nil {
+		return nil, nil
+	}
+	if s.Action == "" {
+		return nil, errors.New("action is required")
+	}
+	u, err := url.Parse(s.Action)
+	if err != nil || u.Scheme != "" || u.Host != "" || !strings.HasPrefix(s.Action, "/") || strings.HasPrefix(s.Action, "//") || strings.Contains(s.Action, `\`) {
+		return nil, fmt.Errorf("action %q must be a root-relative path", s.Action)
+	}
+	if len(s.Accept) == 0 {
+		return nil, errors.New("accept is required")
+	}
+	accept := make([]string, len(s.Accept))
+	for i, t := range s.Accept {
+		if strings.TrimSpace(t) == "" {
+			return nil, errors.New("accept contains an empty type")
+		}
+		accept[i] = t
+	}
+	return &shareTarget{
+		Action:  s.Action,
+		Method:  "POST",
+		Enctype: "multipart/form-data",
+		Params: shareParams{
+			Files: []shareFile{{Name: "files", Accept: accept}},
+		},
+	}, nil
 }
 
 func parseHex(s string) (color.RGBA, error) {
