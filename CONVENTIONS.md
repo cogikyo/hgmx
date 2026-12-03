@@ -356,12 +356,25 @@ Then add a passkey as on first sign-in.
 
 - Register the site's routes on `server.NewMux()` and return the `*server.Mux` from the wiring `main` serves.
 - Mount each `Sub` at the paths its patterns name, without `http.StripPrefix`.
-  - The test probes a stripped sub at the wrong path and can miss it.
+  - The test fails when a `server.Mux` sees a rewritten path.
+- **Gate a private `Sub` at its mount.**
+  - A pass does not cover a route whose probes another gated route answers instead.
 - Pass `mux.ServeMux()` to `a.Mount` and `server.Site.Handler`.
 - In a test, build auth with `auth.New(nil, nil, cfg)`; the probes need no database.
 - Pass the same wiring's handler and mux, the host's origin and the public patterns to `private.Test`.
 
 The test skips hgmx's `/auth/*`, `/healthz`, the telemetry beacon and routes added through `ServeMux()` or a raw `http.ServeMux`.
+It probes methodless patterns with GET, HEAD, POST, PUT, PATCH and DELETE only.
+A front gate that refuses the probe's address, such as an IP allowlist, hides the gates behind it; keep a site test for those routes.
+
+### Private: Mux
+
+**A site that calls `private.Test` registers routes on `server.NewMux()` and its subs, not `http.NewServeMux`.**
+The test probes only routes recorded on a `server.Mux`.
+The check also flags `http.StripPrefix` over a router or an opaque `http.Handler`, since a router behind it would see paths its patterns do not name.
+`StripPrefix` over a concrete leaf handler, such as an `http.HandlerFunc`, passes.
+For an opaque `http.Handler` that is a leaf, such as a proxy, add `//hgmx:ignore private/mux <reason>`.
+The check exempts test files.
 
 ### Serving an App API
 
