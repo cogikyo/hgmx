@@ -354,6 +354,9 @@ func (a *Auth) redeem(ctx context.Context, r *http.Request, h *host, raw string)
 	if !mailed && (c.Purpose != link || c.UserID == nil) {
 		return v, false, nil
 	}
+	if err := a.sweep(db); err != nil {
+		return v, mailed, err
+	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := lock(tx, c.Email); err != nil {
 			return err
@@ -473,7 +476,7 @@ func (a *Auth) redeemLink(w http.ResponseWriter, r *http.Request, h *host) {
 		a.linkPage(w, r, h, http.StatusNotFound, next(r.FormValue("next")), "This link has expired or was already used. Ask for a new one.")
 		return
 	}
-	to := accountPath + "?" + url.Values{"next": {"/"}}.Encode()
+	to := addPath + "?" + url.Values{"next": {"/"}}.Encode()
 	if mailed {
 		to = next(r.FormValue("next"))
 	}

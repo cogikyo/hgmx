@@ -14,6 +14,7 @@ import (
 var (
 	errStale       = errors.New("auth: session ended or was revoked")
 	errRecent      = errors.New("auth: the session is too old for this change")
+	errRelink      = errors.New("auth: the session is too old to add a passkey and only a new link can sign in again")
 	errDenied      = errors.New("auth: the host's Allow refused the user")
 	errMissing     = errors.New("auth: row not found")
 	errLast        = errors.New("auth: the last sign-in method stays")
@@ -56,6 +57,7 @@ var reasons = map[error]reason{
 		text:   "Sign in again to make this change.",
 		detail: func(m string) proto.Message { return &authv1.SignInAgain{Message: m} },
 	},
+	errRelink:  {status: http.StatusForbidden, code: connect.CodeFailedPrecondition, text: "This sign-in is too old to add a passkey. Run the auth link command again."},
 	errDenied:  {status: http.StatusForbidden, code: connect.CodePermissionDenied, text: "This account can't sign in here."},
 	errMissing: {status: http.StatusNotFound, code: connect.CodeNotFound, text: "That item no longer exists."},
 	errLast: {

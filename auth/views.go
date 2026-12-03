@@ -12,6 +12,7 @@ type Views struct {
 	Signin    func(SigninView) templ.Component
 	Code      func(CodeView) templ.Component
 	Link      func(LinkView) templ.Component
+	Passkey   func(PasskeyView) templ.Component // Where a CLI sign-in link lands.
 	Email     func(LinkView) templ.Component
 	Account   func(AccountView) templ.Component
 	Continue  func(ContinueView) templ.Component
@@ -24,6 +25,7 @@ func DefaultViews() Views {
 		Signin:    signinBody,
 		Code:      codeBody,
 		Link:      linkBody,
+		Passkey:   passkeyBody,
 		Email:     emailBody,
 		Account:   accountBody,
 		Continue:  continueBody,
@@ -37,6 +39,7 @@ func (v Views) withDefaults() Views {
 		Signin:    or(v.Signin, d.Signin),
 		Code:      or(v.Code, d.Code),
 		Link:      or(v.Link, d.Link),
+		Passkey:   or(v.Passkey, d.Passkey),
 		Email:     or(v.Email, d.Email),
 		Account:   or(v.Account, d.Account),
 		Continue:  or(v.Continue, d.Continue),
@@ -73,6 +76,13 @@ type LinkView struct {
 	Problem string
 }
 
+// PasskeyView is the page that offers to add a passkey after a CLI sign-in link.
+type PasskeyView struct {
+	Next     string
+	Recent   bool // Signed in within the last 10 minutes.
+	LinkOnly bool // Only a new CLI sign-in link can sign in again; false while Recent.
+}
+
 type PasskeyRow struct {
 	ID      string
 	Name    string
@@ -102,6 +112,7 @@ type AccountView struct {
 	Google     bool
 	Linked     bool
 	KeepGoogle bool // Google is the sole sign-in method.
+	LinkOnly   bool // Only a new CLI sign-in link can sign in again.
 	Delete     bool
 	Problem    string
 	Notice     string
@@ -130,6 +141,10 @@ func (a *Auth) codePage(w http.ResponseWriter, r *http.Request, h *host, status 
 
 func (a *Auth) linkPage(w http.ResponseWriter, r *http.Request, h *host, status int, next, problem string) {
 	a.page(w, r, h, status, "Sign in", root("link", a.script, h.views.Link(LinkView{Next: next, Problem: problem})))
+}
+
+func (a *Auth) passkeyPage(w http.ResponseWriter, r *http.Request, h *host, v PasskeyView) {
+	a.page(w, r, h, http.StatusOK, "Add a passkey", root("passkey", a.script, h.views.Passkey(v)))
 }
 
 func (a *Auth) emailPage(w http.ResponseWriter, r *http.Request, h *host, status int, problem string) {

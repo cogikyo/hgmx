@@ -187,9 +187,14 @@ func (a *Auth) find(ctx context.Context, c caller) (session, bool, error) {
 	return s, true, nil
 }
 
+func checked(r *http.Request, h *host) (session, bool) {
+	c, ok := r.Context().Value(sessionKey{}).(cached)
+	return c.session, ok && c.host == h
+}
+
 func (a *Auth) session(r *http.Request, h *host) (session, bool) {
-	if c, ok := r.Context().Value(sessionKey{}).(cached); ok && c.host == h {
-		return c.session, true
+	if s, ok := checked(r, h); ok {
+		return s, true
 	}
 	s, ok, err := a.find(r.Context(), browser(r, h))
 	if err != nil {

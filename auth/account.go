@@ -21,7 +21,9 @@ func (a *Auth) account(w http.ResponseWriter, r *http.Request, h *host) {
 	if !ok {
 		return
 	}
-	a.renew(w, r, s)
+	if u := a.renew(w, r, s); u != nil {
+		w = u
+	}
 	a.accountPage(w, r, h, s, http.StatusOK, "")
 }
 
@@ -98,6 +100,7 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 		Google:     a.google != nil,
 		Linked:     linked,
 		KeepGoogle: linked && p.methods == 1,
+		LinkOnly:   p.methods == 0,
 		Delete:     h.mode == Open,
 		Problem:    problem,
 		Notice:     notice,

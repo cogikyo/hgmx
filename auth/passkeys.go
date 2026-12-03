@@ -229,10 +229,33 @@ func (a *Auth) recentSession(w http.ResponseWriter, r *http.Request, h *host) (s
 	}
 	a.touch(r, s)
 	if !s.recent() {
-		problem(w, errRecent)
+		problem(w, a.tooOld(r.Context(), h, s.user))
 		return s, false
 	}
 	return s, true
+}
+
+func (a *Auth) tooOld(ctx context.Context, h *host, u User) error {
+	n, err := a.methods(a.db.WithContext(ctx), h, u)
+	switch {
+	case err != nil:
+		panic(err)
+	case n == 0:
+		return errRelink
+	}
+	return errRecent
+}
+
+func (a *Auth) addPage(w http.ResponseWriter, r *http.Request, h *host) {
+	s, ok := a.signedIn(w, r, h)
+	if !ok {
+		return
+	}
+	v := PasskeyView{Next: next(r.URL.Query().Get("next")), Recent: s.recent()}
+	if !v.Recent {
+		v.LinkOnly = errors.Is(a.tooOld(r.Context(), h, s.user), errRelink)
+	}
+	a.passkeyPage(w, r, h, v)
 }
 
 func (a *Auth) beginAdd(ctx context.Context, c caller, s session) (*protocol.CredentialCreation, string, error) {
@@ -336,6 +359,9 @@ func (a *Auth) addFinish(w http.ResponseWriter, r *http.Request, h *host) {
 		return
 	}
 	if err := a.finishAdd(r.Context(), browser(r, h), s, c, parsed); err != nil {
+		if errors.Is(err, errRecent) {
+			err = a.tooOld(r.Context(), h, s.user)
+		}
 		problem(w, err)
 		return
 	}

@@ -86,6 +86,18 @@ templ linkBody(v LinkView) {
 	@alert(v.Problem)
 }
 
+templ passkeyBody(v PasskeyView) {
+	<h1>Add a passkey</h1>
+	if v.Recent {
+		<p class="auth-note" data-ui="note">Then sign in with your fingerprint, face or device PIN.</p>
+		<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="register" data-next={ v.Next }>Add a passkey</button>
+		<a href={ templ.URL(v.Next) }>Not now</a>
+	} else {
+		@reauth("to add a passkey", v.LinkOnly)
+	}
+	@alert("")
+}
+
 templ emailBody(v LinkView) {
 	<h1>Confirm your new email</h1>
 	<p class="auth-note" data-ui="note">This link changes your account's email once.</p>
@@ -130,7 +142,7 @@ templ accountBody(v AccountView) {
 					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Send confirmation link</button>
 				</form>
 			} else {
-				@reauth("to change your email")
+				@reauth("to change your email", v.LinkOnly)
 			}
 		}
 	</section>
@@ -164,7 +176,7 @@ templ accountBody(v AccountView) {
 		if v.Recent {
 			<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="register" data-next={ v.Next }>Add a passkey</button>
 		} else {
-			@reauth("to add or remove passkeys")
+			@reauth("to add or remove passkeys", v.LinkOnly)
 		}
 		if len(v.Older) > 0 {
 			<h3>Other passkeys</h3>
@@ -195,14 +207,14 @@ templ accountBody(v AccountView) {
 						<button type="submit" class="auth-danger" data-ui="button" data-variant="danger">Remove Google</button>
 					</form>
 				} else {
-					@reauth("to remove Google")
+					@reauth("to remove Google", v.LinkOnly)
 				}
 			} else if v.Recent {
 				<form method="post" action="/auth/account/google" hx-boost="false">
 					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Link Google</button>
 				</form>
 			} else {
-				@reauth("to link Google")
+				@reauth("to link Google", v.LinkOnly)
 			}
 		</section>
 	}
@@ -248,7 +260,7 @@ templ accountBody(v AccountView) {
 					<button type="submit" class="auth-danger" data-ui="button" data-variant="danger">Delete account</button>
 				</form>
 			} else {
-				@reauth("to delete your account")
+				@reauth("to delete your account", v.LinkOnly)
 			}
 		</section>
 	}
@@ -266,8 +278,12 @@ templ alert(msg string) {
 	<p class="auth-problem" role="alert" data-auth-problem>{ msg }</p>
 }
 
-templ reauth(purpose string) {
+templ reauth(purpose string, linkOnly bool) {
 	<p class="auth-note" data-ui="note">
-		<a href={ templ.URL(signinPath + "?" + url.Values{"next": {accountPath}}.Encode()) }>Sign in again</a> { purpose }.
+		if linkOnly {
+			Run the auth link command again { purpose }.
+		} else {
+			<a href={ templ.URL(signinPath + "?" + url.Values{"next": {accountPath}}.Encode()) }>Sign in again</a> { purpose }.
+		}
 	</p>
 }

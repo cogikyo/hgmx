@@ -78,7 +78,7 @@
 // # Styling and browser support
 //
 // Auth ships no CSS; package ui's sheet and any site CSS style it through these hooks:
-//   - [data-auth]: page roots (signin, code, link, email, account, continue or forbidden).
+//   - [data-auth]: page roots (signin, code, link, passkey, email, account, continue or forbidden).
 //   - [data-ui="field"]: field wrappers, including the delete confirmation.
 //   - [data-ui="button"] with data-variant "primary", "secondary" or "danger": action buttons.
 //   - [data-ui="note"]: supporting text; [data-auth-problem]: error messages.
@@ -234,6 +234,7 @@ const (
 	prefix       = "/auth/"
 	signinPath   = prefix + "signin"
 	accountPath  = prefix + "account"
+	addPath      = accountPath + "/passkeys/new"
 	confirmPath  = prefix + "email"
 	assetsPath   = prefix + "static/"
 	recent       = 10 * time.Minute
@@ -389,6 +390,7 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	handle("POST /auth/link", a.redeemLink)
 	handle("POST /auth/signout", a.signout)
 	handle("GET "+accountPath, a.account)
+	handle("GET "+addPath, a.addPage)
 	handle("POST /auth/account/passkeys/begin", a.addBegin)
 	handle("POST /auth/account/passkeys/finish", a.addFinish)
 	handle("POST /auth/account/passkeys/{id}/rename", a.rename)
@@ -461,6 +463,12 @@ func (a *Auth) User(r *http.Request) (User, bool) {
 	h, ok := a.host(r)
 	if !ok {
 		return User{}, false
+	}
+	if s, ok := checked(r, h); ok {
+		if !h.admits(s.user) {
+			return User{}, false
+		}
+		return s.user, true
 	}
 	s, ok := a.session(r, h)
 	if !ok || !h.admits(s.user) {
