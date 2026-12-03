@@ -47,4 +47,13 @@ func TestRoles(t *testing.T) {
 			t.Errorf("%s: current %v, imported %v, err %v; want %v, %v", c.name, current, imported, err, c.current, c.imported)
 		}
 	}
+
+	s := site{dir: t.TempDir()}
+	if err := os.MkdirAll(s.path(cssRoles), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, s.dir, cssInput, rolesLine)
+	if _, _, err := roles(s); err == nil {
+		t.Error("roles.css as a directory: no error")
+	}
 }

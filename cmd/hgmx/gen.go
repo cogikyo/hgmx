@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"go/format"
 	"io"
@@ -116,10 +117,12 @@ func staleOutputs(ctx context.Context, s site, k *kit) (stale, edits []string, e
 			if !ok || d.IsDir() {
 				return nil
 			}
-			if _, err := os.Stat(s.path(src + ".templ")); os.IsNotExist(err) {
+			_, err := os.Stat(s.path(src + ".templ"))
+			if errors.Is(err, fs.ErrNotExist) {
 				stale = append(stale, rel+": no "+src+".templ")
+				return nil
 			}
-			return nil
+			return err
 		})
 		if err != nil {
 			return nil, nil, err
@@ -146,6 +149,9 @@ func staleOutputs(ctx context.Context, s site, k *kit) (stale, edits []string, e
 // roles reports whether roles.css holds the current [ui.Roles] and whether main.css has the line that imports it.
 func roles(s site) (current, imported bool, err error) {
 	got, err := os.ReadFile(s.path(cssRoles))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return false, false, err
+	}
 	current = err == nil && string(got) == ui.Roles
 	in, err := os.ReadFile(s.path(cssInput))
 	if err != nil {
@@ -180,7 +186,11 @@ func staleCSS(s site) (stale, edits []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if got, err := os.ReadFile(s.path(cssOutput)); err != nil || !bytes.Equal(got, want) {
+	got, err := os.ReadFile(s.path(cssOutput))
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, nil, err
+	}
+	if err != nil || !bytes.Equal(got, want) {
 		return []string{cssOutput + ": out of date"}, edits, nil
 	}
 	return nil, edits, nil
