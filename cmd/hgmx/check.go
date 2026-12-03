@@ -36,15 +36,18 @@ func checkCmd(skip []string) (code int) {
 		stages = append(stages, stage{"contracts", func() error { return k.contracts(ctx) }})
 	}
 	stages = append(stages, stage{"gen", func() error {
-		stale, err := staleOutputs(ctx, s, k)
+		stale, edits, err := staleOutputs(ctx, s, k)
 		if err != nil {
 			return err
 		}
 		for _, line := range stale {
 			fmt.Fprintf(os.Stdout, "%s; run go tool hgmx gen\n", line)
 		}
-		if len(stale) > 0 {
-			return fmt.Errorf("stale files: %d", len(stale))
+		for _, line := range edits {
+			fmt.Fprintln(os.Stdout, line)
+		}
+		if n := len(stale) + len(edits); n > 0 {
+			return fmt.Errorf("findings: %d", n)
 		}
 		return nil
 	}})

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"syscall"
 
@@ -21,8 +22,14 @@ import (
 	"github.com/cogikyo/hgmx/ui"
 )
 
-// cssRoles is the site's copy of [ui.Roles], which main.css imports; gen keeps it current.
+// cssRoles is the site's copy of [ui.Roles] for main.css to import; gen keeps it current.
 const cssRoles = "views/static/css/roles.css"
+
+const rolesLine = `@import "./roles.css";`
+
+// rolesImport matches a main.css line that starts, indented or not, with @import "./roles.css" or its single-quoted form; anything may follow.
+// It reads lines, not CSS: a line inside a multi-line comment still counts, and a site that imports roles.css any other way is asked to add the line, which is harmless.
+var rolesImport = regexp.MustCompile(`(?m)^[ \t]*@import[ \t]+("\./roles\.css"|'\./roles\.css')`)
 
 func genCmd(skip []string) (code int) {
 	log := newLogger(logLevel, os.Stderr)
@@ -41,11 +48,19 @@ func genCmd(skip []string) (code int) {
 		}
 	}
 	if s.css() {
-		if got, err := os.ReadFile(s.path(cssRoles)); err != nil || string(got) != ui.Roles {
+		current, imported, err := roles(s)
+		if err != nil {
+			log.Error("Failed to read the site's CSS", slog.String("error", err.Error()))
+			return 1
+		}
+		if !current {
 			if err := writeAtomic(s.path(cssRoles), []byte(ui.Roles)); err != nil {
 				log.Error("Failed to write "+cssRoles, slog.String("error", err.Error()))
 				return 1
 			}
+		}
+		if !imported {
+			log.Warn(cssInput + " lacks the roles.css import line; add " + rolesLine)
 		}
 		cmd := tailwind(s, s.path(cssOutput))
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
@@ -74,26 +89,25 @@ func tailwind(s site, out string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-func staleOutputs(ctx context.Context, s site, k *kit) ([]string, error) {
-	var stale []string
+func staleOutputs(ctx context.Context, s site, k *kit) (stale, edits []string, err error) {
 	if s.templ() != nil {
 		args, log, _, err := generatecmd.NewArguments(io.Discard, os.Stderr, []string{"-path", s.dir, "-keep-orphaned-files", "-log-level", "warn"})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		writer, changed := generatecmd.NewCheckWriter()
 		args.FileWriter = writer
 		g, err := generatecmd.NewGenerate(log, args)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if err := g.Run(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, name := range changed() {
 			rel, err := filepath.Rel(s.dir, name)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
 			stale = append(stale, filepath.ToSlash(rel)+": out of date")
 		}
@@ -108,50 +122,68 @@ func staleOutputs(ctx context.Context, s site, k *kit) ([]string, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 
 	if s.css() {
-		lines, err := staleCSS(s)
+		lines, add, err := staleCSS(s)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		stale = append(stale, lines...)
+		stale, edits = append(stale, lines...), add
 	}
 	if k != nil {
 		lines, err := k.stale(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		stale = append(stale, lines...)
 	}
-	return stale, nil
+	return stale, edits, nil
 }
 
-// staleCSS reports a stale roles.css on its own, before the Tailwind build that imports it.
-func staleCSS(s site) ([]string, error) {
-	if got, err := os.ReadFile(s.path(cssRoles)); err != nil || string(got) != ui.Roles {
-		return []string{cssRoles + ": out of date"}, nil
+// roles reports whether roles.css holds the current [ui.Roles] and whether main.css has the line that imports it.
+func roles(s site) (current, imported bool, err error) {
+	got, err := os.ReadFile(s.path(cssRoles))
+	current = err == nil && string(got) == ui.Roles
+	in, err := os.ReadFile(s.path(cssInput))
+	if err != nil {
+		return false, false, err
+	}
+	return current, rolesImport.Match(bytes.TrimPrefix(in, []byte("\ufeff"))), nil
+}
+
+// staleCSS reports the import line main.css lacks, and skips the Tailwind build while roles.css is stale.
+func staleCSS(s site) (stale, edits []string, err error) {
+	current, imported, err := roles(s)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !imported {
+		edits = []string{cssInput + ": add " + rolesLine}
+	}
+	if !current {
+		return []string{cssRoles + ": out of date"}, edits, nil
 	}
 	tmp, err := os.MkdirTemp("", "hgmx-css-")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer os.RemoveAll(tmp)
 	out := filepath.Join(tmp, "main.min.css")
 	cmd := tailwind(s, out)
 	if msg, err := cmd.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("tailwindcss: %w\n%s", err, msg)
+		return nil, nil, fmt.Errorf("tailwindcss: %w\n%s", err, msg)
 	}
 	want, err := os.ReadFile(out)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if got, err := os.ReadFile(s.path(cssOutput)); err != nil || !bytes.Equal(got, want) {
-		return []string{cssOutput + ": out of date"}, nil
+		return []string{cssOutput + ": out of date"}, edits, nil
 	}
-	return nil, nil
+	return nil, edits, nil
 }
 
 func fmtCmd() (code int) {

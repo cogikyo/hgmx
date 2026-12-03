@@ -933,10 +933,10 @@ Unless `ground.recipe` is `none`, `profile.css` paints each `data-ui="ground"` e
 Place one empty element with that attribute on each page that shows the ground; the scaffold places none.
 
 **Tailwind reads the roles through `roles.css`.**
-`go tool hgmx gen` writes `views/static/css/roles.css`, which `main.css` imports and the site commits.
+`go tool hgmx gen` writes `views/static/css/roles.css`, which the site commits and `main.css` must import with `@import "./roles.css";`.
 It names the roles `profile.css` sets, such as `--radius-control` and `--beat-min`, as Tailwind utilities such as `rounded-control`, without values.
 Those utilities work only on pages that link the ui `Head()`, which supplies the values.
-`go tool hgmx check` reports a missing or stale copy, so run `go tool hgmx gen` after `go tool hgmx update`.
+`go tool hgmx check` fails without that import and reports a missing or stale copy, so run `go tool hgmx gen` after `go tool hgmx update`.
 
 **Style sign-in through its hooks.**
 `auth` marks its pages with `data-auth`, `data-ui` and `data-auth-list` attributes, listed in its package docs.
