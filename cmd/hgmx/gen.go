@@ -17,7 +17,12 @@ import (
 
 	"github.com/a-h/templ/cmd/templ/fmtcmd"
 	"github.com/a-h/templ/cmd/templ/generatecmd"
+
+	"github.com/cogikyo/hgmx/ui"
 )
+
+// cssRoles is the site's copy of [ui.Roles], which main.css imports; gen keeps it current.
+const cssRoles = "views/static/css/roles.css"
 
 func genCmd(skip []string) (code int) {
 	log := newLogger(logLevel, os.Stderr)
@@ -36,6 +41,12 @@ func genCmd(skip []string) (code int) {
 		}
 	}
 	if s.css() {
+		if got, err := os.ReadFile(s.path(cssRoles)); err != nil || string(got) != ui.Roles {
+			if err := writeAtomic(s.path(cssRoles), []byte(ui.Roles)); err != nil {
+				log.Error("Failed to write "+cssRoles, slog.String("error", err.Error()))
+				return 1
+			}
+		}
 		cmd := tailwind(s, s.path(cssOutput))
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		if err := cmd.Run(); err != nil {
@@ -102,23 +113,11 @@ func staleOutputs(ctx context.Context, s site, k *kit) ([]string, error) {
 	}
 
 	if s.css() {
-		tmp, err := os.MkdirTemp("", "hgmx-css-")
+		lines, err := staleCSS(s)
 		if err != nil {
 			return nil, err
 		}
-		defer os.RemoveAll(tmp)
-		out := filepath.Join(tmp, "main.min.css")
-		cmd := tailwind(s, out)
-		if msg, err := cmd.CombinedOutput(); err != nil {
-			return nil, fmt.Errorf("tailwindcss: %w\n%s", err, msg)
-		}
-		want, err := os.ReadFile(out)
-		if err != nil {
-			return nil, err
-		}
-		if got, err := os.ReadFile(s.path(cssOutput)); err != nil || !bytes.Equal(got, want) {
-			stale = append(stale, cssOutput+": out of date")
-		}
+		stale = append(stale, lines...)
 	}
 	if k != nil {
 		lines, err := k.stale(ctx)
@@ -128,6 +127,31 @@ func staleOutputs(ctx context.Context, s site, k *kit) ([]string, error) {
 		stale = append(stale, lines...)
 	}
 	return stale, nil
+}
+
+// staleCSS reports a stale roles.css on its own, before the Tailwind build that imports it.
+func staleCSS(s site) ([]string, error) {
+	if got, err := os.ReadFile(s.path(cssRoles)); err != nil || string(got) != ui.Roles {
+		return []string{cssRoles + ": out of date"}, nil
+	}
+	tmp, err := os.MkdirTemp("", "hgmx-css-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	out := filepath.Join(tmp, "main.min.css")
+	cmd := tailwind(s, out)
+	if msg, err := cmd.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("tailwindcss: %w\n%s", err, msg)
+	}
+	want, err := os.ReadFile(out)
+	if err != nil {
+		return nil, err
+	}
+	if got, err := os.ReadFile(s.path(cssOutput)); err != nil || !bytes.Equal(got, want) {
+		return []string{cssOutput + ": out of date"}, nil
+	}
+	return nil, nil
 }
 
 func fmtCmd() (code int) {

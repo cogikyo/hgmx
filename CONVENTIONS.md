@@ -235,7 +235,7 @@ The `htmx/boost` check rejects literal boost values, including string expression
 - **Single-brand sites** without generated palettes use brand-named `@theme` tokens.
   - Semantic names would only add indirection there.
 - **Each colour has one definition.** JS reads tokens with `getComputedStyle` instead of repeating hex values.
-  - The ui sheet is the exception: its `ui.Scheme` renders its own colours, so give it the seed behind `colors.css`.
+  - The [ui sheet](#hgmx-shared-ui) is the exception: its profile renders its own colours.
 - **Classes built in Go are complete literals** chosen by map or branch, so Tailwind's scan finds them.
   - Class lists use templ's list form, never `+` concatenation.
 
@@ -690,22 +690,22 @@ The `hgmx-skills` rule in `go tool hgmx check` fails on missing, stale, edited o
 
 **No justfile anywhere.** Run the shared hgmx commands from the site's module root.
 
-| Command                               | Task                                                                             |
-| ------------------------------------- | -------------------------------------------------------------------------------- |
-| `go tool hgmx init`                   | Write `.gitignore`, `cmd/server/main.go`, credentials, routes, store and views   |
-| `go tool hgmx init apps <platform>`   | Copy the `android` or `ios` starter into `apps/` with site identity              |
-| `go tool hgmx gen`                    | Generate templ, minified CSS and app contract code                               |
-| `go tool hgmx dev [-- site flags…]`   | Watch templ and CSS; restart `go run ./cmd/server -static views/static`          |
-| `go tool hgmx fmt`                    | Format Go and templ files                                                        |
-| `go tool hgmx migrate …`              | Run `go run ./cmd/server migrate …` for development                              |
-| `go tool hgmx credentials`            | Build the site and write `credentials.json`                                      |
-| `go tool hgmx credentials check …`    | Test SMTP and Google client authentication                                       |
-| `go tool hgmx icons …`                | Add, sync, update or check site-owned copies in `views/icons/`                   |
-| `go tool hgmx skills`                 | Sync skills into `.agents/skills/` (link `.claude/skills/` if `.claude/` exists) |
-| `go tool hgmx update`                 | Update hgmx to master, tidy modules and sync skills                              |
-| `go tool hgmx palette --lua <hex>`    | Write an OKLCH Lua palette from a hex seed to stdout                             |
-| `go tool hgmx info`                   | Print hgmx and Go versions                                                       |
-| `go tool hgmx check`                  | Check generated files, rules, credentials, format, vet, build, test              |
+| Command                             | Task                                                                             |
+| ----------------------------------- | -------------------------------------------------------------------------------- |
+| `go tool hgmx init`                 | Write `.gitignore`, `cmd/server/main.go`, credentials, routes, store and views   |
+| `go tool hgmx init apps <platform>` | Copy the `android` or `ios` starter into `apps/` with site identity              |
+| `go tool hgmx gen`                  | Generate templ, minified CSS, [`roles.css`](#hgmx-shared-ui) and app contracts   |
+| `go tool hgmx dev [-- site flags…]` | Watch templ and CSS; restart `go run ./cmd/server -static views/static`          |
+| `go tool hgmx fmt`                  | Format Go and templ files                                                        |
+| `go tool hgmx migrate …`            | Run `go run ./cmd/server migrate …` for development                              |
+| `go tool hgmx credentials`          | Build the site and write `credentials.json`                                      |
+| `go tool hgmx credentials check …`  | Test SMTP and Google client authentication                                       |
+| `go tool hgmx icons …`              | Add, sync, update or check site-owned copies in `views/icons/`                   |
+| `go tool hgmx skills`               | Sync skills into `.agents/skills/` (link `.claude/skills/` if `.claude/` exists) |
+| `go tool hgmx update`               | Update hgmx to master, tidy modules and sync skills                              |
+| `go tool hgmx palette --lua <hex>`  | Write an OKLCH Lua palette from a hex seed to stdout                             |
+| `go tool hgmx info`                 | Print hgmx and Go versions                                                       |
+| `go tool hgmx check`                | Check generated files, rules, credentials, format, vet, build, test              |
 
 `init` requires `go.mod`, pins templ to hgmx's version and refuses existing scaffold targets except `.gitignore`.
 It keeps existing `.gitignore` content and appends `/server` if missing.
@@ -895,7 +895,7 @@ The packages are:
 - **`clientip`** resolves client addresses behind `HGMX_TRUSTED_PROXY`.
 - **`static`** serves the site's files at set-hash URLs or fixed root URLs.
 - **`scripts`** serves selected scripts and navigation support with ordered head tags.
-- **`ui`** serves the shared stylesheet for hgmx's UI, such as sign-in, with the site's colours.
+- **`ui`** serves the shared stylesheet for hgmx's UI, such as sign-in, and the site's profile of colours, corners, motion and page ground.
 - **`webapp`** serves the install manifest and icons.
 - **`palette`** generates OKLCH shades and semantic colour tokens from one seed.
 - **`icons/glyph`** renders icon sets and serves hover-animation assets.
@@ -908,15 +908,40 @@ The glyph handler's `Head()` belongs after the `scripts.Motion` tag; `glyph.Hove
 
 ### hgmx: Shared UI
 
-**Link the ui sheet before the site's stylesheet.**
-Build a `ui.Handler` with `ui.New` from the site's `ui.Scheme`, mount it at `ui.Path`, and put its `Head()` before the link to `main.min.css`.
-The sheet declares the cascade layer order and puts every rule in `@layer ui`, so it must load first; site utilities and unlayered site rules still win.
-The scaffold from `go tool hgmx init` already does this.
+**Link the ui sheets before the site's stylesheet.**
+Build a `ui.Handler` with `ui.New`, mount it at `ui.Path`, and put its `Head()` before the link to `main.min.css`; the scaffold from `go tool hgmx init` already does this.
+`Head()` links `ui.css` and `profile.css`; `ui.css` declares the cascade layer order and puts every rule in `@layer ui`, so it must load first.
 The sheet's headings use `--font-display` from the site's theme.
+
+**A site's profile lists only what it changes from the house profile.**
+The house profile is hgmx's `ui/house.json`; `views/views.go` embeds `views/profile.json`, applies it with `ui.House().Layer(profile)` and passes the result to `ui.New`.
+A site with a complete profile of its own reads it with `ui.Read` instead, and later house changes never reach it.
+A bad profile file stops the site at startup.
+`go doc -all github.com/cogikyo/hgmx/ui` and `ui/house.json` give the keys and units, and an out-of-range value fails naming its range.
+A layer follows these rules:
+
+- Every profile file carries `"schema": 1`.
+- A key the layer leaves out inherits, and a key set to zero counts: `"control": 0` gives square corners.
+- A layer naming a different `ground.recipe` replaces the whole ground: it sets each key that recipe takes, and any other only as 0.
+
+**Colour stays on the `--ui-*` names for now.**
+The profile's `color` section sets the `--ui-*` properties the shared UI reads and the ground's colours; site colours still come from `colors.css`.
+The scaffold's `views/profile.json` sets `color.seed` because `colors.css` is generated from the same seed, so change the two together.
+
+**The ground paints only where a page places it.**
+Unless `ground.recipe` is `none`, `profile.css` paints each `data-ui="ground"` element as a fixed layer behind the page.
+Place one empty element with that attribute on each page that shows the ground; the scaffold places none.
+
+**Tailwind reads the roles through `roles.css`.**
+`go tool hgmx gen` writes `views/static/css/roles.css`, which `main.css` imports and the site commits.
+It names the roles `profile.css` sets, such as `--radius-control` and `--beat-min`, as Tailwind utilities such as `rounded-control`, without values.
+Those utilities work only on pages that link the ui `Head()`, which supplies the values.
+`go tool hgmx check` reports a missing or stale copy, so run `go tool hgmx gen` after `go tool hgmx update`.
 
 **Style sign-in through its hooks.**
 `auth` marks its pages with `data-auth`, `data-ui` and `data-auth-list` attributes, listed in its package docs.
-`ui.Scheme` sets only colours; any other change to the look is site CSS on these hooks.
+The profile sets the shared UI's colours, corners, motion and ground; any other change to the look is site CSS on these hooks.
+Site rules on a hook that outrank `@layer ui` override the profile, so drop rules that only restate a corner or a transition.
 The old `auth` and `auth-*` classes stay on the same elements for one more cycle, then go away; new CSS should not target them.
 
 ### hgmx: Icons Source

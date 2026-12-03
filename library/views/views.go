@@ -2,6 +2,7 @@ package views
 
 import (
 	"embed"
+	"fmt"
 	"html/template"
 	"io/fs"
 	"os"
@@ -14,6 +15,9 @@ import (
 
 //go:embed static
 var files embed.FS
+
+//go:embed profile.json
+var profile []byte
 
 const Assets = "/static/"
 
@@ -32,7 +36,11 @@ type Site struct {
 }
 
 func New(c Config) (*Site, error) {
-	sheet, err := ui.New(ui.Scheme{Seed: "#222536"}) // The seed behind static/css/colors.css; change both together.
+	p, err := ui.House().Layer(profile) // color.seed in profile.json is the seed behind static/css/colors.css; change both together.
+	if err != nil {
+		return nil, fmt.Errorf("views/profile.json: %w", err)
+	}
+	sheet, err := ui.New(p)
 	if err != nil {
 		return nil, err
 	}

@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "color": { "seed": "#222536" },
+  "radius": { "control": 0.75, "surface": 1.5 },
+  "motion": {
+    "min": 150,
+    "max": 420,
+    "cascade": 300,
+    "nav": 120,
+    "ease": [0, 0, 0.15, 1]
+  },
+  "ground": { "recipe": "lab", "grain": 0.16, "tile": 240 }
+}

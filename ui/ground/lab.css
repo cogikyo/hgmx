@@ -1,0 +1,20 @@
+@layer ui {
+  [data-ui="ground"] {
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    background:
+      radial-gradient(ellipse 75% 60% at 68% 24%, color-mix(in oklch, var(--ground-wash) 60%, transparent), transparent 72%),
+      radial-gradient(ellipse 70% 55% at 22% 92%, color-mix(in oklch, var(--ground-ember) 55%, transparent), transparent 70%);
+
+    &::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: var(--ground-grain);
+      mask: url("grain.svg") 0 0 / var(--grain-tile) var(--grain-tile);
+      opacity: var(--grain-opacity);
+    }
+  }
+}

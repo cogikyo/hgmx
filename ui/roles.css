@@ -1,0 +1,13 @@
+@theme reference {
+  --radius-control: unset;
+  --radius-surface: unset;
+  --ease: unset;
+}
+
+@theme inline {
+  --transition-duration-beat-min: var(--beat-min);
+  --transition-duration-beat-mid: var(--beat-mid);
+  --transition-duration-beat-max: var(--beat-max);
+  --transition-duration-beat-cascade: var(--beat-cascade);
+  --transition-duration-beat-nav: var(--beat-nav);
+}
