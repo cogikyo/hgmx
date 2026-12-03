@@ -100,7 +100,7 @@ func (a *Auth) issueCode(ctx context.Context, h *host, email string, compose fun
 	var pin, ticket string
 	var known bool
 	db := a.db.WithContext(ctx)
-	if err := sweep(db, a.library); err != nil {
+	if err := a.sweep(db); err != nil {
 		return err
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -446,7 +446,7 @@ func (a *Auth) verifyCode(w http.ResponseWriter, r *http.Request, h *host) {
 	}
 	switch err := res.codeErr(); {
 	case err == nil:
-		setCookie(w, sessionCookie, res.token, sessionLife)
+		remember(w, res.token, sessionLife)
 		http.Redirect(w, r, v.Next, http.StatusSeeOther)
 	case errors.Is(err, errDenied):
 		a.forbid(w, r, h, res.user)
@@ -477,6 +477,6 @@ func (a *Auth) redeemLink(w http.ResponseWriter, r *http.Request, h *host) {
 	if mailed {
 		to = next(r.FormValue("next"))
 	}
-	setCookie(w, sessionCookie, v.token, sessionLife)
+	remember(w, v.token, sessionLife)
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }

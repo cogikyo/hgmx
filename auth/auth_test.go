@@ -436,7 +436,7 @@ func pending(t *testing.T, a *Auth, user pg.ID, to string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, _, err := lookup(a.db, caller{host: at(a, apex), token: token})
+	s, err := a.lookup(a.db, caller{host: at(a, apex), token: token})
 	if err != nil {
 		t.Fatal(err)
 	}

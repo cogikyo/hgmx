@@ -21,6 +21,7 @@ func (a *Auth) account(w http.ResponseWriter, r *http.Request, h *host) {
 	if !ok {
 		return
 	}
+	a.renew(w, r, s)
 	a.accountPage(w, r, h, s, http.StatusOK, "")
 }
 
@@ -142,7 +143,7 @@ func (a *Auth) revokeSession(w http.ResponseWriter, r *http.Request, h *host) {
 	if !errors.Is(err, errMissing) && a.refused(w, r, h, s, err) {
 		return
 	}
-	http.Redirect(w, r, accountPath, http.StatusSeeOther)
+	toAccount(w, r)
 }
 
 func (a *Auth) deleteAccount(w http.ResponseWriter, r *http.Request, h *host) {
@@ -167,7 +168,7 @@ func (a *Auth) deleteAccount(w http.ResponseWriter, r *http.Request, h *host) {
 	if a.refused(w, r, h, s, err) {
 		return
 	}
-	setCookie(w, sessionCookie, "", -time.Second)
+	forget(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -183,7 +184,7 @@ func (a *Auth) erase(ctx context.Context, c caller, s session) error {
 			return err
 		}
 		// Recheck under the locks: reset may have revoked this session.
-		cur, err := live(tx, c, s.user.ID)
+		cur, err := a.live(tx, c, s.user.ID)
 		if err != nil {
 			return err
 		}
@@ -217,7 +218,7 @@ func (a *Auth) setUsername(w http.ResponseWriter, r *http.Request, h *host) {
 	if a.refused(w, r, h, s, a.saveUsername(r.Context(), browser(r, h), s, r.FormValue("username"))) {
 		return
 	}
-	http.Redirect(w, r, accountPath, http.StatusSeeOther)
+	toAccount(w, r)
 }
 
 func (a *Auth) saveUsername(ctx context.Context, c caller, s session, raw string) error {
@@ -232,7 +233,7 @@ func (a *Auth) saveUsername(ctx context.Context, c caller, s session, raw string
 		if _, err := hold(tx, s.user.ID); err != nil {
 			return err
 		}
-		cur, err := live(tx, c, s.user.ID)
+		cur, err := a.live(tx, c, s.user.ID)
 		if err != nil {
 			return err
 		}
@@ -288,7 +289,7 @@ func (a *Auth) issueVerify(ctx context.Context, k caller, user pg.ID, to string)
 	var link string
 	var taken bool
 	db := a.db.WithContext(ctx)
-	if err := sweep(db, a.library); err != nil {
+	if err := a.sweep(db); err != nil {
 		return err
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
@@ -298,7 +299,7 @@ func (a *Auth) issueVerify(ctx context.Context, k caller, user pg.ID, to string)
 		if _, err := hold(tx, user); err != nil {
 			return err
 		}
-		cur, err := live(tx, k, user)
+		cur, err := a.live(tx, k, user)
 		if err != nil {
 			return err
 		}
@@ -381,8 +382,8 @@ WHERE c.id = ? AND c.purpose = ? AND c.origin = ?`, id, verify, h.origin).Scan(&
 		}
 		now := time.Now()
 		var active bool
-		err = tx.Raw("SELECT EXISTS (SELECT 1 FROM auth_sessions WHERE id = ? AND user_id = ? AND origin = ? AND expires > ? AND seen > ?)",
-			c.SessionID, u.ID, h.origin, now, now.Add(-idleLife)).Scan(&active).Error
+		err = tx.Raw("SELECT EXISTS (SELECT 1 FROM auth_sessions WHERE id = ? AND user_id = ? AND origin = ? AND ?)",
+			c.SessionID, u.ID, h.origin, a.lifetime.alive(now)).Scan(&active).Error
 		if err != nil || !active {
 			return err
 		}
@@ -429,7 +430,7 @@ func (a *Auth) confirmEmail(w http.ResponseWriter, r *http.Request, h *host) {
 	}
 	switch v {
 	case accepted:
-		http.Redirect(w, r, accountPath, http.StatusSeeOther)
+		toAccount(w, r)
 	case taken:
 		a.emailPage(w, r, h, http.StatusConflict, "Another account now uses that email.")
 	case denied:

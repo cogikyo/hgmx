@@ -97,7 +97,7 @@ type identity struct {
 
 func (a *Auth) startFlow(w http.ResponseWriter, r *http.Request, h *host, intent string, session *pg.ID, to string) {
 	db := a.db.WithContext(r.Context())
-	if err := sweep(db, a.library); err != nil {
+	if err := a.sweep(db); err != nil {
 		panic(err)
 	}
 	state := token()
@@ -256,7 +256,7 @@ func (a *Auth) linkGoogle(ctx context.Context, c caller, s session, from *pg.ID,
 		if u, err = hold(tx, s.user.ID); err != nil {
 			return err
 		}
-		cur, err := live(tx, c, u.ID)
+		cur, err := a.live(tx, c, u.ID)
 		if err != nil || cur.id != s.id || !cur.recent() {
 			return err
 		}
@@ -355,7 +355,7 @@ func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 		}
 		switch v {
 		case accepted:
-			http.Redirect(w, r, accountPath, http.StatusSeeOther)
+			toAccount(w, r)
 		case denied:
 			a.forbid(w, r, h, u)
 		case taken:
@@ -373,7 +373,7 @@ func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 	}
 	switch v.verdict {
 	case accepted:
-		setCookie(w, sessionCookie, v.token, sessionLife)
+		remember(w, v.token, sessionLife)
 		http.Redirect(w, r, f.Next, http.StatusSeeOther)
 	case denied:
 		a.forbid(w, r, h, v.user)
@@ -398,7 +398,7 @@ func (a *Auth) googleUnlink(w http.ResponseWriter, r *http.Request, h *host) {
 	if !errors.Is(err, errMissing) && a.refused(w, r, h, s, err) {
 		return
 	}
-	http.Redirect(w, r, accountPath, http.StatusSeeOther)
+	toAccount(w, r)
 }
 
 func (a *Auth) unlinkGoogle(ctx context.Context, c caller, user pg.ID) error {
@@ -408,7 +408,7 @@ func (a *Auth) unlinkGoogle(ctx context.Context, c caller, user pg.ID) error {
 		if u, err = hold(tx, user); err != nil {
 			return err
 		}
-		if _, err := live(tx, c, u.ID); err != nil {
+		if _, err := a.live(tx, c, u.ID); err != nil {
 			return err
 		}
 		n, err := a.methods(tx, c.host, u)

@@ -104,7 +104,7 @@ func (s *authService) grant(ctx context.Context, c caller, token string) (*authv
 	if err != nil {
 		return nil, err
 	}
-	return &authv1.SessionGrant{Token: token, ExpiresAt: timestamppb.New(cur.expires), Account: acc}, nil
+	return &authv1.SessionGrant{Token: token, ExpiresAt: timestamppb.New(s.a.lifetime.end(cur.expires, cur.seen)), Account: acc}, nil
 }
 
 func (a *Auth) protoAccount(ctx context.Context, c caller, s session) (*authv1.Account, error) {
@@ -144,7 +144,7 @@ func (a *Auth) protoAccount(ctx context.Context, c caller, s session) (*authv1.A
 }
 
 func (s *authService) current(ctx context.Context, c call) (*authv1.Account, error) {
-	cur, err := live(s.a.db.WithContext(ctx), c.caller, c.session.user.ID)
+	cur, err := s.a.live(s.a.db.WithContext(ctx), c.caller, c.session.user.ID)
 	if err != nil {
 		return nil, fault(ctx, err)
 	}
@@ -283,7 +283,7 @@ func (a *Auth) beginFlow(ctx context.Context, c caller, intent string, from *pg.
 		return nil, errThrottled
 	}
 	db := a.db.WithContext(ctx)
-	if err := sweep(db, a.library); err != nil {
+	if err := a.sweep(db); err != nil {
 		return nil, err
 	}
 	t, nonce := token(), token()
@@ -524,7 +524,7 @@ func (s *authService) ListSessions(ctx context.Context, _ *authv1.ListSessionsRe
 			Kind:      authv1.ClientKind_CLIENT_KIND_BROWSER,
 			CreatedAt: timestamppb.New(r.Created),
 			SeenAt:    timestamppb.New(r.Seen),
-			ExpiresAt: timestamppb.New(r.Expires),
+			ExpiresAt: timestamppb.New(s.a.lifetime.end(r.Expires, r.Seen)),
 			Current:   r.ID == c.session.id,
 		}
 		if r.Label != nil {

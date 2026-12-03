@@ -195,6 +195,10 @@ func (a *Auth) call(r *http.Request, h *host, procedure string, access Access) (
 		return call{}, errStale
 	case access == Authenticated && !h.admits(s.user):
 		return call{}, errDenied
+	case access == Authenticated:
+		if s, err = a.see(r.Context(), s); err != nil {
+			return call{}, err
+		}
 	}
 	c.session = s
 	return c, nil

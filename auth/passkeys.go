@@ -65,7 +65,7 @@ func (c caller) proves(origin string) bool {
 
 func (a *Auth) saveCeremony(ctx context.Context, c caller, kind string, user, from *pg.ID, s *webauthn.SessionData) (string, error) {
 	db := a.db.WithContext(ctx)
-	if err := sweep(db, a.library); err != nil {
+	if err := a.sweep(db); err != nil {
 		return "", err
 	}
 	t := token()
@@ -200,7 +200,7 @@ func (a *Auth) loginFinish(w http.ResponseWriter, r *http.Request, h *host) {
 		problem(w, err)
 		return
 	}
-	setCookie(w, sessionCookie, t, sessionLife)
+	remember(w, t, sessionLife)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -217,6 +217,7 @@ func finishLogin(tx *gorm.DB, c caller, user pg.ID, cred *webauthn.Credential) (
 }
 
 func (a *Auth) recentSession(w http.ResponseWriter, r *http.Request, h *host) (session, bool) {
+	w.Header().Set("Cache-Control", "no-store")
 	s, ok := a.session(r, h)
 	if !ok {
 		problem(w, errStale)
@@ -226,6 +227,7 @@ func (a *Auth) recentSession(w http.ResponseWriter, r *http.Request, h *host) (s
 		problem(w, errDenied)
 		return s, false
 	}
+	a.touch(r, s)
 	if !s.recent() {
 		problem(w, errRecent)
 		return s, false
@@ -295,7 +297,7 @@ func (a *Auth) finishAdd(ctx context.Context, c caller, s session, cer ceremony,
 			return err
 		}
 		// Reset may have revoked the session while the ceremony was in flight.
-		cur, err := live(tx, c, s.user.ID)
+		cur, err := a.live(tx, c, s.user.ID)
 		if err != nil {
 			return err
 		}
@@ -360,7 +362,7 @@ func (a *Auth) renamePasskey(ctx context.Context, c caller, user pg.ID, id []byt
 		if _, err := hold(tx, user); err != nil {
 			return err
 		}
-		if _, err := live(tx, c, user); err != nil {
+		if _, err := a.live(tx, c, user); err != nil {
 			return err
 		}
 		res := tx.Model(&passkey{}).Where("id = ? AND user_id = ?", id, user).Update("name", name)
@@ -383,7 +385,7 @@ func (a *Auth) rename(w http.ResponseWriter, r *http.Request, h *host) {
 	if a.refused(w, r, h, s, err) {
 		return
 	}
-	http.Redirect(w, r, accountPath, http.StatusSeeOther)
+	toAccount(w, r)
 }
 
 func (a *Auth) removePasskey(ctx context.Context, c caller, user pg.ID, id []byte) error {
@@ -394,7 +396,7 @@ func (a *Auth) removePasskey(ctx context.Context, c caller, user pg.ID, id []byt
 		if u, err = hold(tx, user); err != nil {
 			return err
 		}
-		if _, err := live(tx, c, user); err != nil {
+		if _, err := a.live(tx, c, user); err != nil {
 			return err
 		}
 		var k passkey
@@ -439,7 +441,7 @@ func (a *Auth) remove(w http.ResponseWriter, r *http.Request, h *host) {
 	if a.refused(w, r, h, s, err) {
 		return
 	}
-	http.Redirect(w, r, accountPath, http.StatusSeeOther)
+	toAccount(w, r)
 }
 
 func encodeID(id []byte) string { return base64.RawURLEncoding.EncodeToString(id) }

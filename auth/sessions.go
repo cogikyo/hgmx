@@ -24,6 +24,7 @@ const (
 type session struct {
 	id      pg.ID
 	created time.Time
+	seen    time.Time
 	expires time.Time
 	user    User
 }
@@ -76,9 +77,83 @@ func setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
 	})
 }
 
-func lookup(db *gorm.DB, c caller) (session, time.Time, error) {
+func remember(w http.ResponseWriter, token string, life time.Duration) {
+	w.Header().Set("Cache-Control", "no-store")
+	setCookie(w, sessionCookie, token, life)
+}
+
+func forget(w http.ResponseWriter) {
+	w.Header().Set("Cache-Control", "no-store")
+	setCookie(w, sessionCookie, "", -time.Second)
+}
+
+type uncached struct {
+	http.ResponseWriter
+}
+
+func (w *uncached) mark() { w.Header().Set("Cache-Control", "no-store") }
+
+func (w *uncached) WriteHeader(code int) {
+	w.mark()
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *uncached) Write(b []byte) (int, error) {
+	w.mark()
+	return w.ResponseWriter.Write(b)
+}
+
+func (w *uncached) FlushError() error {
+	w.mark()
+	return http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *uncached) Flush() { w.FlushError() }
+
+func (w *uncached) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (a *Auth) renew(w http.ResponseWriter, r *http.Request, s session) *uncached {
+	life := a.lifetime.renewal()
+	now := time.Now()
+	due := now.Add(life - seenEvery)
+	k, err := r.Cookie(sessionCookie)
+	if !a.lifetime.Rolling || !s.expires.Before(due) || err != nil {
+		return nil
+	}
+	res := a.db.WithContext(r.Context()).Exec("UPDATE auth_sessions SET expires = ? WHERE id = ? AND expires < ? AND ?", now.Add(life), s.id, due, a.lifetime.alive(now))
+	if res.Error != nil {
+		panic(res.Error)
+	}
+	if res.RowsAffected != 1 {
+		return nil
+	}
+	remember(w, k.Value, life)
+	return &uncached{w}
+}
+
+func (a *Auth) see(ctx context.Context, s session) (session, error) {
+	now := time.Now()
+	if now.Sub(s.seen) < seenEvery {
+		return s, nil
+	}
+	res := a.db.WithContext(ctx).Exec("UPDATE auth_sessions SET seen = ? WHERE id = ? AND seen < ? AND ?", now, s.id, now.Add(-seenEvery), a.lifetime.alive(now))
+	if res.RowsAffected == 1 {
+		s.seen = now
+	}
+	return s, res.Error
+}
+
+func (a *Auth) touch(r *http.Request, s session) session {
+	s, err := a.see(r.Context(), s)
+	if err != nil {
+		panic(err)
+	}
+	return s
+}
+
+func (a *Auth) lookup(db *gorm.DB, c caller) (session, error) {
 	if c.token == "" {
-		return session{}, time.Time{}, pg.ErrNotFound
+		return session{}, pg.ErrNotFound
 	}
 	now := time.Now()
 	var row struct {
@@ -94,25 +169,20 @@ func lookup(db *gorm.DB, c caller) (session, time.Time, error) {
 	err := db.Raw(`
 SELECT s.id, s.created, s.seen, s.expires, u.id AS user_id, coalesce(u.email, '') AS email, coalesce(u.username, '') AS username, u.created AS user_created
 FROM auth_sessions s JOIN auth_users u ON u.id = s.user_id
-WHERE s.token_hash = ? AND s.origin = ? AND s.client_id IS NOT DISTINCT FROM ? AND s.expires > ? AND s.seen > ?`,
-		hash(c.token), c.host.origin, c.client(), now, now.Add(-idleLife)).Take(&row).Error
-	s := session{id: row.ID, created: row.Created, expires: row.Expires, user: User{ID: row.UserID, Email: row.Email, Username: row.Username, Created: row.UserCreated}}
-	return s, row.Seen, err
+WHERE s.token_hash = ? AND s.origin = ? AND s.client_id IS NOT DISTINCT FROM ? AND ?`,
+		hash(c.token), c.host.origin, c.client(), a.lifetime.alive(now)).Take(&row).Error
+	s := session{id: row.ID, created: row.Created, seen: row.Seen, expires: row.Expires, user: User{ID: row.UserID, Email: row.Email, Username: row.Username, Created: row.UserCreated}}
+	return s, err
 }
 
 func (a *Auth) find(ctx context.Context, c caller) (session, bool, error) {
 	db := a.db.WithContext(ctx)
-	s, seen, err := lookup(db, c)
+	s, err := a.lookup(db, c)
 	if errors.Is(err, pg.ErrNotFound) {
 		return session{}, false, nil
 	}
 	if err != nil {
 		return session{}, false, err
-	}
-	if now := time.Now(); now.Sub(seen) >= seenEvery {
-		if err := db.Exec("UPDATE auth_sessions SET seen = ? WHERE id = ? AND seen < ?", now, s.id, now.Add(-seenEvery)).Error; err != nil {
-			return session{}, false, err
-		}
 	}
 	return s, true, nil
 }
@@ -128,16 +198,16 @@ func (a *Auth) session(r *http.Request, h *host) (session, bool) {
 	return s, ok
 }
 
-func current(tx *gorm.DB, c caller, user pg.ID) (session, bool, error) {
-	s, _, err := lookup(tx, c)
+func (a *Auth) current(tx *gorm.DB, c caller, user pg.ID) (session, bool, error) {
+	s, err := a.lookup(tx, c)
 	if errors.Is(err, pg.ErrNotFound) {
 		return session{}, false, nil
 	}
 	return s, err == nil && s.user.ID == user, err
 }
 
-func live(tx *gorm.DB, c caller, user pg.ID) (session, error) {
-	s, ok, err := current(tx, c, user)
+func (a *Auth) live(tx *gorm.DB, c caller, user pg.ID) (session, error) {
+	s, ok, err := a.current(tx, c, user)
 	switch {
 	case err != nil:
 		return s, err
@@ -171,7 +241,7 @@ func (a *Auth) signout(w http.ResponseWriter, r *http.Request, h *host) {
 	if err := end(a.db.WithContext(r.Context()), browser(r, h)); err != nil {
 		panic(err)
 	}
-	setCookie(w, sessionCookie, "", -time.Second)
+	forget(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
@@ -184,14 +254,14 @@ func (a *Auth) signoutOthers(w http.ResponseWriter, r *http.Request, h *host) {
 	if a.refused(w, r, h, s, err) {
 		return
 	}
-	http.Redirect(w, r, accountPath, http.StatusSeeOther)
+	toAccount(w, r)
 }
 
 func (a *Auth) sessions(db *gorm.DB, h *host, user pg.ID) ([]sessionTable, error) {
 	var rows []sessionTable
 	now := time.Now()
-	err := db.Raw("SELECT id, client_id, label, created, seen, expires FROM auth_sessions WHERE user_id = ? AND origin = ? AND expires > ? AND seen > ? ORDER BY seen DESC, id",
-		user, h.origin, now, now.Add(-idleLife)).Scan(&rows).Error
+	err := db.Raw("SELECT id, client_id, label, created, seen, expires FROM auth_sessions WHERE user_id = ? AND origin = ? AND ? ORDER BY seen DESC, id",
+		user, h.origin, a.lifetime.alive(now)).Scan(&rows).Error
 	return slices.DeleteFunc(rows, func(r sessionTable) bool { return r.ClientID != nil && a.apps[*r.ClientID] == nil }), err
 }
 
@@ -200,7 +270,7 @@ func (a *Auth) revoke(ctx context.Context, c caller, user pg.ID, id *pg.ID) erro
 		if _, err := hold(tx, user); err != nil {
 			return err
 		}
-		cur, err := live(tx, c, user)
+		cur, err := a.live(tx, c, user)
 		if err != nil {
 			return err
 		}

@@ -254,7 +254,6 @@ func sweep(db *gorm.DB, library string) error {
 	}{
 		// Keep even consumed codes for 25 hours of per-address rate accounting.
 		{"DELETE FROM auth_codes WHERE id IN (SELECT id FROM auth_codes WHERE created < ? FOR UPDATE SKIP LOCKED)", []any{now.Add(-retention)}},
-		{"DELETE FROM auth_sessions WHERE id IN (SELECT id FROM auth_sessions WHERE expires <= ? OR seen <= ? FOR UPDATE SKIP LOCKED)", []any{now, now.Add(-idleLife)}},
 		{"DELETE FROM auth_ceremonies WHERE id IN (SELECT id FROM auth_ceremonies WHERE expires <= ? OR library <> ? FOR UPDATE SKIP LOCKED)", []any{now, library}},
 		{"DELETE FROM auth_flows WHERE id IN (SELECT id FROM auth_flows WHERE expires <= ? FOR UPDATE SKIP LOCKED)", []any{now}},
 		{"DELETE FROM auth_native_flows WHERE id IN (SELECT id FROM auth_native_flows WHERE expires <= ? FOR UPDATE SKIP LOCKED)", []any{now}},
@@ -264,4 +263,11 @@ func sweep(db *gorm.DB, library string) error {
 		}
 	}
 	return nil
+}
+
+func (a *Auth) sweep(db *gorm.DB) error {
+	if err := sweep(db, a.library); err != nil {
+		return err
+	}
+	return db.Exec("DELETE FROM auth_sessions WHERE id IN (SELECT id FROM auth_sessions WHERE NOT (?) FOR UPDATE SKIP LOCKED)", a.lifetime.alive(time.Now())).Error
 }

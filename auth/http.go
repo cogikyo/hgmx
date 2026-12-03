@@ -26,11 +26,17 @@ func (a *Auth) signin(w http.ResponseWriter, r *http.Request, h *host) {
 	a.signinPage(w, r, h, http.StatusOK, next(r.URL.Query().Get("next")), "", "")
 }
 
+func toAccount(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, accountPath, http.StatusSeeOther)
+}
+
 func (a *Auth) toSignin(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, signinPath+"?"+url.Values{"next": {accountPath}}.Encode(), http.StatusSeeOther)
 }
 
 func (a *Auth) signedIn(w http.ResponseWriter, r *http.Request, h *host) (session, bool) {
+	w.Header().Set("Cache-Control", "no-store")
 	s, ok := a.session(r, h)
 	switch {
 	case !ok:
@@ -38,6 +44,7 @@ func (a *Auth) signedIn(w http.ResponseWriter, r *http.Request, h *host) (sessio
 	case !h.admits(s.user):
 		a.forbid(w, r, h, s.user)
 	default:
+		a.touch(r, s)
 		return s, true
 	}
 	return s, false

@@ -57,6 +57,16 @@
 // Both print a secret, one-use sign-in link that expires in 30 minutes.
 // Reset unlinks Google and revokes passkeys, sessions, codes and links on all hosts.
 //
+// # Session lifetime
+//
+// [Config.Sessions] sets how long sign-in lasts.
+// An owner-only site can stay signed in until it goes 90 days unused:
+//
+//	Sessions: auth.Sessions{Idle: 90 * 24 * time.Hour, Rolling: true},
+//
+// Existing sessions renew on their first visit after the site deploys the setting; no one signs in again.
+// Turning Rolling off later lets sessions it already renewed run to their last cookie end, still bounded by Idle.
+//
 // # Usernames and email
 //
 // Usernames default to email; older accounts get one at their next sign-in.
@@ -102,6 +112,7 @@ package auth
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"errors"
@@ -116,6 +127,7 @@ import (
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/cogikyo/hgmx/mail"
 	"github.com/cogikyo/hgmx/pg"
@@ -148,7 +160,48 @@ type Config struct {
 	// Erase cleans up site data in auth's locked deletion transaction.
 	// A nil hook skips site cleanup; errors roll back cleanup and deletion.
 	Erase func(tx *gorm.DB, user pg.ID) error
+	// Sessions sets how long sessions on every host last.
+	Sessions Sessions
 }
+
+// Sessions sets session lifetime; the zero value ends a session after 30 days unused or 90 days after sign-in.
+type Sessions struct {
+	// Idle ends a session unused this long, measured to the hour; zero means 30 days.
+	// New and Command require at least 24 hours, at most 400 days, and at most 90 days without Rolling.
+	Idle time.Duration
+	// Rolling drops the 90-day end; Require and the Account page renew the cookie as the session is used.
+	Rolling bool
+}
+
+func (s Sessions) idle() time.Duration { return cmp.Or(s.Idle, idleLife) }
+
+func (s Sessions) check() error {
+	switch idle := s.idle(); {
+	case idle < 24*time.Hour:
+		return errors.New("auth: Config.Sessions.Idle must be at least a day")
+	case idle > cookieCap:
+		return errors.New("auth: Config.Sessions.Idle must be at most 400 days, the longest browsers keep a cookie")
+	case idle > sessionLife && !s.Rolling:
+		return errors.New("auth: Config.Sessions.Idle over 90 days needs Rolling")
+	}
+	return nil
+}
+
+func (s Sessions) alive(now time.Time) clause.Expr {
+	if s.Rolling {
+		return gorm.Expr("seen > ?", now.Add(-s.idle()))
+	}
+	return gorm.Expr("seen > ? AND expires > ?", now.Add(-s.idle()), now)
+}
+
+func (s Sessions) end(expires, seen time.Time) time.Time {
+	if s.Rolling {
+		return seen.Add(s.idle())
+	}
+	return expires
+}
+
+func (s Sessions) renewal() time.Duration { return max(s.idle(), sessionLife) }
 
 // User is an account shared by all configured hosts.
 type User struct {
@@ -159,21 +212,22 @@ type User struct {
 }
 
 type Auth struct {
-	db      *gorm.DB
-	mail    *mail.Queue
-	name    string
-	key     []byte
-	hosts   map[string]*host
-	rp      string
-	wa      *webauthn.WebAuthn
-	assets  *static.Server
-	script  string
-	library string
-	google  *provider
-	tokens  *oidc.Provider
-	apps    map[string]*app
-	links   []association
-	erasure func(tx *gorm.DB, user pg.ID) error
+	db       *gorm.DB
+	mail     *mail.Queue
+	name     string
+	key      []byte
+	hosts    map[string]*host
+	rp       string
+	wa       *webauthn.WebAuthn
+	assets   *static.Server
+	script   string
+	library  string
+	google   *provider
+	tokens   *oidc.Provider
+	apps     map[string]*app
+	links    []association
+	erasure  func(tx *gorm.DB, user pg.ID) error
+	lifetime Sessions
 }
 
 const (
@@ -190,6 +244,7 @@ const (
 	idleLife     = 30 * 24 * time.Hour
 	sessionLife  = 90 * 24 * time.Hour
 	seenEvery    = time.Hour
+	cookieCap    = 400 * 24 * time.Hour
 )
 
 //go:embed passkey.js
@@ -242,21 +297,22 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 		_, tokens = discover(googleIssuer)
 	}
 	a := &Auth{
-		db:      db,
-		mail:    q,
-		name:    c.Name,
-		key:     bytes.Clone(c.Key),
-		hosts:   hosts,
-		rp:      rp,
-		wa:      wa,
-		assets:  assets,
-		script:  script,
-		library: library(),
-		google:  google,
-		tokens:  tokens,
-		apps:    apps,
-		links:   associations(c.Hosts),
-		erasure: c.Erase,
+		db:       db,
+		mail:     q,
+		name:     c.Name,
+		key:      bytes.Clone(c.Key),
+		hosts:    hosts,
+		rp:       rp,
+		wa:       wa,
+		assets:   assets,
+		script:   script,
+		library:  library(),
+		google:   google,
+		tokens:   tokens,
+		apps:     apps,
+		links:    associations(c.Hosts),
+		erasure:  c.Erase,
+		lifetime: c.Sessions,
 	}
 	if err := a.verifiers(c.Name); err != nil {
 		return nil, err
@@ -287,6 +343,9 @@ func (c Config) check() (map[string]*host, string, error) {
 	}
 	if c.Google != nil && (c.Google.ClientID == "" || c.Google.ClientSecret == "") {
 		return nil, "", errors.New("auth: Config.Google needs a ClientID and ClientSecret")
+	}
+	if err := c.Sessions.check(); err != nil {
+		return nil, "", err
 	}
 	return parseHosts(c.Hosts)
 }
@@ -363,11 +422,14 @@ type cached struct {
 
 // Require serves handler to signed-in users that allow accepts; others sign in or get 403.
 // Pass Anyone to add no route-level restriction; Host.Allow still applies.
+// Responses default to Cache-Control: no-store, and a handler's own Cache-Control wins.
+// A response that renews the session cookie under [Sessions.Rolling] always sends no-store.
 func (a *Auth) Require(allow func(*http.Request, User) bool, handler http.Handler) http.Handler {
 	if allow == nil {
 		panic("auth: Require needs an allow check; use auth.Anyone for any signed-in user")
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		h, ok := a.host(r)
 		if !ok {
 			misdirected(w)
@@ -383,6 +445,13 @@ func (a *Auth) Require(allow func(*http.Request, User) bool, handler http.Handle
 			a.forbid(w, r, h, s.user)
 			return
 		}
+		if t := a.touch(r, s); t.seen != s.seen {
+			r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, cached{h, t}))
+		}
+		if u := a.renew(w, r, s); u != nil {
+			defer u.mark()
+			w = u
+		}
 		handler.ServeHTTP(w, r)
 	})
 }
@@ -397,5 +466,6 @@ func (a *Auth) User(r *http.Request) (User, bool) {
 	if !ok || !h.admits(s.user) {
 		return User{}, false
 	}
+	a.touch(r, s)
 	return s.user, true
 }
