@@ -337,6 +337,32 @@ func main() {
   - Errors returned to `Dispatch` print plainly for usage errors and log otherwise; invalid flags after `credentials check --` exit directly under `flag.CommandLine`'s `ExitOnError`.
 - **Use `cli.NotifyContext()` in `run`** so the first `SIGINT` or `SIGTERM` cancels the server context and a second signal ends the process.
 
+### Private Sites
+
+A private site serves only its owners, and no config setting makes a site private.
+Its `auth.Host` uses `Mode: auth.Operator` with an `Allow` that admits only the owners; `auth.ParseEmails` prepares their addresses.
+Leave `Config.Google` unset so sign-in stays passkey-only; Operator mode has no sign-up.
+Wrap every route outside the public list in `a.Require`.
+
+**First sign-in:** run `cogictl auth link <site> <owner>` and scan the QR code it prints.
+The link opens an **Add a passkey** page; add the passkey within 10 minutes of signing in.
+After that, the page asks a link-only account to run the link command again.
+Without cogictl, the site's own `auth link` command prints the link; see the [auth package docs](https://pkg.go.dev/github.com/cogikyo/hgmx/auth#hdr-Modes_and_operator_commands).
+
+**Recovery:** `cogictl auth reset <site> <who>` revokes that user's passkeys, sessions, codes and links on every host, then prints a new link.
+Then add a passkey as on first sign-in.
+
+**Test the gate with [`private.Test`](private/private.go):**
+
+- Register the site's routes on `server.NewMux()` and return the `*server.Mux` from the wiring `main` serves.
+- Mount each `Sub` at the paths its patterns name, without `http.StripPrefix`.
+  - The test probes a stripped sub at the wrong path and can miss it.
+- Pass `mux.ServeMux()` to `a.Mount` and `server.Site.Handler`.
+- In a test, build auth with `auth.New(nil, nil, cfg)`; the probes need no database.
+- Pass the same wiring's handler and mux, the host's origin and the public patterns to `private.Test`.
+
+The test skips hgmx's `/auth/*`, `/healthz`, the telemetry beacon and routes added through `ServeMux()` or a raw `http.ServeMux`.
+
 ### Serving an App API
 
 Register native clients in `Host.Apps` under their HTTPS API origin; never move an app ID to another host or platform.

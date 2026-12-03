@@ -176,6 +176,9 @@ WHERE s.token_hash = ? AND s.origin = ? AND s.client_id IS NOT DISTINCT FROM ? A
 }
 
 func (a *Auth) find(ctx context.Context, c caller) (session, bool, error) {
+	if c.token == "" {
+		return session{}, false, nil
+	}
 	db := a.db.WithContext(ctx)
 	s, err := a.lookup(db, c)
 	if errors.Is(err, pg.ErrNotFound) {

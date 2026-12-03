@@ -255,6 +255,7 @@ var passkeyJS []byte
 func Anyone(*http.Request, User) bool { return true }
 
 // New checks c and prepares handlers; it does not migrate the database.
+// A nil db serves signed-out requests only, for package private.
 // A non-nil c.Google needs both ClientID and ClientSecret supplied by the site.
 // A nil q is allowed only when every host is Operator and disables mail notices.
 // The caller owns q and must close it on shutdown.

@@ -82,6 +82,7 @@ mux.Handle("GET /members", a.Require(auth.Anyone, members))
 ```
 
 `auth` also serves a versioned Connect-RPC API for SwiftUI and Compose apps; see [Serving an App API](CONVENTIONS.md#serving-an-app-api) for wiring.
+For a site only its owners can use, see [Private Sites](CONVENTIONS.md#private-sites).
 
 ## Start a Phone App
 
@@ -119,6 +120,7 @@ Before planning a store release, read [App Launch Requirements](CONVENTIONS.md#a
   - `pg.Open` stays lazy; use `pg.Ping(ctx, db)` to require connectivity at startup.
 - **`migrate`** applies GORM models and idempotent init SQL with an enum phase and a session lock.
 - **`auth`** provides passwordless accounts, origin-bound sessions and the native Connect API.
+- **`private`** tests that a private site gates every route outside its public list.
 - **`mail`** queues messages for background delivery and builds the SMTP sender from env.
 - **`credential`** declares site secrets, exports `credentials.json` and runs live provider checks.
 - **`clientip`** selects client addresses behind `HGMX_TRUSTED_PROXY`.
