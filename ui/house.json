@@ -1,6 +1,13 @@
 {
   "schema": 1,
-  "color": { "seed": "#222536" },
+  "color": {
+    "seed": "#222536",
+    "exact": {
+      "ground-wash": "#212e63",
+      "ground-ember": "#392820",
+      "ground-grain": "#c5cefc"
+    }
+  },
   "radius": { "control": 0.75, "surface": 1.5 },
   "motion": {
     "min": 150,

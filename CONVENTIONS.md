@@ -926,6 +926,7 @@ A layer follows these rules:
 
 **Colour stays on the `--ui-*` names for now.**
 The profile's `color` section sets the `--ui-*` properties the shared UI reads and the ground's colours; site colours still come from `colors.css`.
+The house sets the ground's colours as exact values, which outrank `color.names`, so a site changes `ground-wash`, `ground-ember` or `ground-grain` only under `color.exact`.
 The scaffold's `views/profile.json` sets `color.seed` because `colors.css` is generated from the same seed, so change the two together.
 
 **The ground paints only where a page places it.**
