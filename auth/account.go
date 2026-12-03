@@ -17,7 +17,7 @@ import (
 )
 
 func (a *Auth) account(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}
@@ -33,7 +33,7 @@ func (a *Auth) methods(db *gorm.DB, h *host, u User) (int64, error) {
 		return 0, err
 	}
 	n, err := identities(db, u.ID)
-	return a.tally(h, u, keys, n), err
+	return a.tally(h, u, keys, n, a.googleOn(h)), err
 }
 
 func identities(db *gorm.DB, user pg.ID) (int64, error) {
@@ -42,14 +42,14 @@ func identities(db *gorm.DB, user pg.ID) (int64, error) {
 	return n, err
 }
 
-func (a *Auth) tally(h *host, u User, keys []passkey, identities int64) int64 {
+func (a *Auth) tally(h *host, u User, keys []passkey, identities int64, google bool) int64 {
 	var total int64
 	for _, k := range keys {
 		if compatible(k.Credential.V, a.rp) {
 			total++
 		}
 	}
-	if a.googleOn(h) {
+	if google {
 		total += identities
 	}
 	if u.Email != "" && h.mode.codes() {
@@ -63,6 +63,7 @@ type profile struct {
 	passkeys []passkey
 	linked   bool
 	methods  int64
+	linkOnly bool // No browser sign-in method; native-app Google does not count.
 }
 
 func (a *Auth) loadProfile(db *gorm.DB, h *host, u User) (profile, error) {
@@ -71,7 +72,8 @@ func (a *Auth) loadProfile(db *gorm.DB, h *host, u User) (profile, error) {
 		return p, err
 	}
 	n, err := identities(db, u.ID)
-	p.linked, p.methods = n > 0, a.tally(h, u, p.passkeys, n)
+	p.linked, p.methods = n > 0, a.tally(h, u, p.passkeys, n, a.googleOn(h))
+	p.linkOnly = a.tally(h, u, p.passkeys, n, a.google != nil) == 0
 	return p, err
 }
 
@@ -100,7 +102,7 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 		Google:     a.google != nil,
 		Linked:     linked,
 		KeepGoogle: linked && p.methods == 1,
-		LinkOnly:   p.methods == 0,
+		LinkOnly:   p.linkOnly,
 		Delete:     h.mode == Open,
 		Problem:    problem,
 		Notice:     notice,
@@ -133,7 +135,7 @@ func (a *Auth) device(row sessionTable) string {
 }
 
 func (a *Auth) revokeSession(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}
@@ -155,7 +157,7 @@ func (a *Auth) deleteAccount(w http.ResponseWriter, r *http.Request, h *host) {
 		return
 	}
 	confirmed := r.FormValue("confirm") == "yes"
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}
@@ -214,7 +216,7 @@ func (a *Auth) erase(ctx context.Context, c caller, s session) error {
 }
 
 func (a *Auth) setUsername(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}
@@ -257,7 +259,7 @@ func (a *Auth) saveUsername(ctx context.Context, c caller, s session, raw string
 }
 
 func (a *Auth) changeEmail(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}

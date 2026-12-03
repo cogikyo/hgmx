@@ -304,7 +304,7 @@ func (a *Auth) googleSignin(w http.ResponseWriter, r *http.Request, h *host) {
 }
 
 func (a *Auth) googleLink(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}
@@ -329,7 +329,7 @@ func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 			a.signinPage(w, r, h, status, f.Next, "", msg)
 			return
 		}
-		s, ok := a.signedIn(w, r, h)
+		s, ok := a.signedIn(w, r, h, accountPath)
 		if !ok {
 			return
 		}
@@ -387,7 +387,7 @@ func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 }
 
 func (a *Auth) googleUnlink(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}

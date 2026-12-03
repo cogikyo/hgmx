@@ -246,15 +246,17 @@ func end(db *gorm.DB, c caller) error {
 }
 
 func (a *Auth) signout(w http.ResponseWriter, r *http.Request, h *host) {
-	if err := end(a.db.WithContext(r.Context()), browser(r, h)); err != nil {
-		panic(err)
+	if c := browser(r, h); c.token != "" {
+		if err := end(a.db.WithContext(r.Context()), c); err != nil {
+			panic(err)
+		}
 	}
 	forget(w)
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (a *Auth) signoutOthers(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}

@@ -236,22 +236,23 @@ func (a *Auth) recentSession(w http.ResponseWriter, r *http.Request, h *host) (s
 }
 
 func (a *Auth) tooOld(ctx context.Context, h *host, u User) error {
-	n, err := a.methods(a.db.WithContext(ctx), h, u)
+	p, err := a.loadProfile(a.db.WithContext(ctx), h, u)
 	switch {
 	case err != nil:
 		panic(err)
-	case n == 0:
+	case p.linkOnly:
 		return errRelink
 	}
 	return errRecent
 }
 
 func (a *Auth) addPage(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	v := PasskeyView{Next: next(r.URL.Query().Get("next"))}
+	s, ok := a.signedIn(w, r, h, addURL(v.Next))
 	if !ok {
 		return
 	}
-	v := PasskeyView{Next: next(r.URL.Query().Get("next")), Recent: s.recent()}
+	v.Recent = s.recent()
 	if !v.Recent {
 		v.LinkOnly = errors.Is(a.tooOld(r.Context(), h, s.user), errRelink)
 	}
@@ -324,8 +325,11 @@ func (a *Auth) finishAdd(ctx context.Context, c caller, s session, cer ceremony,
 		if err != nil {
 			return err
 		}
-		if !cur.recent() || !time.Now().Before(cer.Expires) || cer.SessionID != nil && cur.id != *cer.SessionID {
+		if !cur.recent() {
 			return errRecent
+		}
+		if !time.Now().Before(cer.Expires) || cer.SessionID != nil && cur.id != *cer.SessionID {
+			return errExpired
 		}
 		var n int64
 		if err := tx.Model(&passkey{}).Where("user_id = ?", s.user.ID).Count(&n).Error; err != nil {
@@ -400,7 +404,7 @@ func (a *Auth) renamePasskey(ctx context.Context, c caller, user pg.ID, id []byt
 }
 
 func (a *Auth) rename(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}
@@ -450,7 +454,7 @@ func (a *Auth) removePasskey(ctx context.Context, c caller, user pg.ID, id []byt
 }
 
 func (a *Auth) remove(w http.ResponseWriter, r *http.Request, h *host) {
-	s, ok := a.signedIn(w, r, h)
+	s, ok := a.signedIn(w, r, h, accountPath)
 	if !ok {
 		return
 	}

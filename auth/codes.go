@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -326,17 +327,21 @@ func (a *Auth) spend(tx *gorm.DB, h *host, id pg.ID, secret string) (code, bool,
 	if err != nil {
 		return c, false, err
 	}
+	now := time.Now()
+	if !a.opens(h, c, secret, now) {
+		return c, false, nil
+	}
+	return c, true, tx.Exec("UPDATE auth_codes SET consumed = ? WHERE id = ?", now, c.ID).Error
+}
+
+func (a *Auth) opens(h *host, c code, secret string, now time.Time) bool {
 	var valid bool
 	if c.Purpose == signin {
 		valid = h.mode.codes() && hmac.Equal([]byte(secret), []byte(mailSecret(a.key, c)))
 	} else {
 		valid = hmac.Equal(c.Mac, mac(a.key, c.ID, c.Purpose, c.subject(), secret))
 	}
-	now := time.Now()
-	if !valid || c.Consumed != nil || !now.Before(c.Expires) {
-		return c, false, nil
-	}
-	return c, true, tx.Exec("UPDATE auth_codes SET consumed = ? WHERE id = ?", now, c.ID).Error
+	return valid && c.Consumed == nil && now.Before(c.Expires)
 }
 
 func (a *Auth) redeem(ctx context.Context, r *http.Request, h *host, raw string) (verified, bool, error) {
@@ -347,15 +352,12 @@ func (a *Auth) redeem(ctx context.Context, r *http.Request, h *host, raw string)
 	}
 	db := a.db.WithContext(ctx)
 	var c code
-	if err := db.Raw("SELECT email, purpose, user_id FROM auth_codes WHERE id = ? AND origin = ?", id, h.origin).Scan(&c).Error; err != nil {
+	if err := db.Raw("SELECT * FROM auth_codes WHERE id = ? AND origin = ?", id, h.origin).Scan(&c).Error; err != nil {
 		return v, false, err
 	}
 	mailed := c.Purpose == signin
-	if !mailed && (c.Purpose != link || c.UserID == nil) {
-		return v, false, nil
-	}
-	if err := a.sweep(db); err != nil {
-		return v, mailed, err
+	if !mailed && (c.Purpose != link || c.UserID == nil) || !a.opens(h, c, secret, time.Now()) {
+		return v, mailed, nil
 	}
 	err := db.Transaction(func(tx *gorm.DB) error {
 		if err := lock(tx, c.Email); err != nil {
@@ -382,10 +384,16 @@ func (a *Auth) redeem(ctx context.Context, r *http.Request, h *host, raw string)
 	if errors.Is(err, pg.ErrNotFound) {
 		return verified{verdict: stale}, mailed, nil
 	}
-	if err == nil && mailed && v.passkeys {
+	if err != nil || v.verdict != accepted {
+		return v, mailed, admitted(err)
+	}
+	if err := a.sweep(db); err != nil {
+		slog.ErrorContext(ctx, "auth: sweep after sign-in link failed", "err", err)
+	}
+	if mailed && v.passkeys {
 		a.notify(a.signedInMail(ctx, h, v.user.Email))
 	}
-	return v, mailed, admitted(err)
+	return v, mailed, nil
 }
 
 func (a *Auth) sendCode(w http.ResponseWriter, r *http.Request, h *host) {
@@ -476,7 +484,7 @@ func (a *Auth) redeemLink(w http.ResponseWriter, r *http.Request, h *host) {
 		a.linkPage(w, r, h, http.StatusNotFound, next(r.FormValue("next")), "This link has expired or was already used. Ask for a new one.")
 		return
 	}
-	to := addPath + "?" + url.Values{"next": {"/"}}.Encode()
+	to := addURL("/")
 	if mailed {
 		to = next(r.FormValue("next"))
 	}

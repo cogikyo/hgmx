@@ -31,16 +31,20 @@ func toAccount(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, accountPath, http.StatusSeeOther)
 }
 
-func (a *Auth) toSignin(w http.ResponseWriter, r *http.Request) {
-	http.Redirect(w, r, signinPath+"?"+url.Values{"next": {accountPath}}.Encode(), http.StatusSeeOther)
+func toSignin(w http.ResponseWriter, r *http.Request, back string) {
+	http.Redirect(w, r, signinPath+"?"+url.Values{"next": {back}}.Encode(), http.StatusSeeOther)
 }
 
-func (a *Auth) signedIn(w http.ResponseWriter, r *http.Request, h *host) (session, bool) {
+func addURL(next string) string {
+	return addPath + "?" + url.Values{"next": {next}}.Encode()
+}
+
+func (a *Auth) signedIn(w http.ResponseWriter, r *http.Request, h *host, back string) (session, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	s, ok := a.session(r, h)
 	switch {
 	case !ok:
-		a.toSignin(w, r)
+		toSignin(w, r, back)
 	case !h.admits(s.user):
 		a.forbid(w, r, h, s.user)
 	default:
@@ -55,7 +59,7 @@ func (a *Auth) refused(w http.ResponseWriter, r *http.Request, h *host, s sessio
 	case err == nil:
 		return false
 	case errors.Is(err, errStale), errors.Is(err, pg.ErrNotFound):
-		a.toSignin(w, r)
+		toSignin(w, r, accountPath)
 	case errors.Is(err, errDenied):
 		a.forbid(w, r, h, s.user)
 	default:

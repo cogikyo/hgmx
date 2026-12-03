@@ -80,7 +80,7 @@ type LinkView struct {
 type PasskeyView struct {
 	Next     string
 	Recent   bool // Signed in within the last 10 minutes.
-	LinkOnly bool // Only a new CLI sign-in link can sign in again; false while Recent.
+	LinkOnly bool // Only a new CLI sign-in link can sign this browser in again; false while Recent.
 }
 
 type PasskeyRow struct {
@@ -112,7 +112,7 @@ type AccountView struct {
 	Google     bool
 	Linked     bool
 	KeepGoogle bool // Google is the sole sign-in method.
-	LinkOnly   bool // Only a new CLI sign-in link can sign in again.
+	LinkOnly   bool // Only a new CLI sign-in link can sign this browser in again.
 	Delete     bool
 	Problem    string
 	Notice     string

@@ -55,6 +55,9 @@
 // --origin selects a host and is required only with more than one host.
 // Who is an email or existing username; an unknown email creates a user.
 // Both print a secret, one-use sign-in link that expires in 30 minutes.
+// Opening it signs the browser in and lands on the add-passkey page.
+// Add the passkey within 10 minutes of opening the link.
+// After that, an account with no other browser sign-in method must run the link command again.
 // Reset unlinks Google and revokes passkeys, sessions, codes and links on all hosts.
 //
 // # Session lifetime

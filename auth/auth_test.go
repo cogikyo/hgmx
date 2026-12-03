@@ -292,6 +292,42 @@ func TestResetBeatsRedeem(t *testing.T) {
 	}
 }
 
+func TestRedeemSweepsOnlyAfterSpend(t *testing.T) {
+	a := setup(t)
+	raw, u, err := issueLink(t.Context(), a.db, a.key, at(a, apex), "op@example.com", nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dead := func() int64 {
+		var n int64
+		if err := a.db.Raw("SELECT count(*) FROM auth_sessions WHERE expires < now()").Scan(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	expire := func() {
+		token, err := startSession(a.db, caller{host: at(a, apex)}, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := a.db.Exec("UPDATE auth_sessions SET expires = now() - interval '1 second' WHERE token_hash = ?", hash(token)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	expire()
+	if got := follow(t, a, raw+"x"); got != stale || dead() != 1 {
+		t.Fatalf("wrong secret: verdict %d, %d expired sessions; want stale and no sweep", got, dead())
+	}
+	if got := follow(t, a, raw); got != accepted || dead() != 0 {
+		t.Fatalf("right secret: verdict %d, %d expired sessions; want accepted and a sweep", got, dead())
+	}
+	expire()
+	if got := follow(t, a, raw); got != stale || dead() != 1 {
+		t.Fatalf("spent link: verdict %d, %d expired sessions; want stale and no sweep", got, dead())
+	}
+}
+
 func TestOldBinaryRows(t *testing.T) {
 	t.Setenv("PGDATABASE", "pgtest")
 	db := pgtest.Open(t)
