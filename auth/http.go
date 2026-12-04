@@ -9,6 +9,7 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/cogikyo/hgmx/internal/webhost"
 	"github.com/cogikyo/hgmx/pg"
 	"github.com/cogikyo/hgmx/render"
 )
@@ -23,6 +24,9 @@ func (a *Auth) page(w http.ResponseWriter, r *http.Request, h *host, status int,
 }
 
 func (a *Auth) signin(w http.ResponseWriter, r *http.Request, h *host) {
+	if reload(w, r, (&url.URL{Path: signinPath, RawQuery: r.URL.RawQuery}).String()) {
+		return
+	}
 	a.signinPage(w, r, h, http.StatusOK, next(r.URL.Query().Get("next")), "", "")
 }
 
@@ -31,8 +35,42 @@ func toAccount(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, accountPath, http.StatusSeeOther)
 }
 
-func toSignin(w http.ResponseWriter, r *http.Request, back string) {
-	http.Redirect(w, r, signinPath+"?"+url.Values{"next": {back}}.Encode(), http.StatusSeeOther)
+func toSignin(w http.ResponseWriter, r *http.Request, h *host, back string) {
+	read := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if r.Header.Get("HX-Request") == "true" && (r.Header.Get("HX-Boosted") != "true" || !read) {
+		if page, ok := current(r, h); ok {
+			back = page
+		}
+	}
+	to := signinPath + "?" + url.Values{"next": {back}}.Encode()
+	if reload(w, r, to) {
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
+func reload(w http.ResponseWriter, r *http.Request, to string) bool {
+	if r.Header.Get("HX-Request") != "true" && r.Header.Get("HX-History-Restore-Request") != "true" {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("HX-Redirect", to)
+	w.WriteHeader(http.StatusNoContent)
+	return true
+}
+
+func current(r *http.Request, h *host) (string, bool) {
+	u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+	if err != nil {
+		return "", false
+	}
+	key, _, ok := webhost.Authority(u.Scheme, u.Host)
+	p := u.RequestURI()
+	if !ok || u.Scheme+"://"+key != h.origin || next(p) != p {
+		return "", false
+	}
+	return p, true
 }
 
 func addURL(next string) string {
@@ -44,7 +82,7 @@ func (a *Auth) signedIn(w http.ResponseWriter, r *http.Request, h *host, back st
 	s, ok := a.session(r, h)
 	switch {
 	case !ok:
-		toSignin(w, r, back)
+		toSignin(w, r, h, back)
 	case !h.admits(s.user):
 		a.forbid(w, r, h, s.user)
 	default:
@@ -59,7 +97,7 @@ func (a *Auth) refused(w http.ResponseWriter, r *http.Request, h *host, s sessio
 	case err == nil:
 		return false
 	case errors.Is(err, errStale), errors.Is(err, pg.ErrNotFound):
-		toSignin(w, r, accountPath)
+		toSignin(w, r, h, accountPath)
 	case errors.Is(err, errDenied):
 		a.forbid(w, r, h, s.user)
 	default:

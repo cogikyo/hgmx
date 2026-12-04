@@ -32,7 +32,7 @@ type Site struct {
 	// RPC identifies mounted services for RPC recovery and unknown-service faults.
 	// Set it after registration; it does not mount handlers.
 	RPC *connect.Server
-	// Gate wraps the whole mux, inside telemetry, recovery and cross-origin protection.
+	// Gate wraps the whole mux, inside telemetry, recovery, cross-origin protection and [PageVersion].
 	// A private site sets it to auth.Gate.Wrap; /healthz and the beacon stay outside it.
 	Gate func(http.Handler) http.Handler
 }
@@ -59,7 +59,7 @@ func (s Site) Handler(mux *http.ServeMux) http.Handler {
 		fallback, routes = rpc.fallback(fallback), rpc.route(mux)
 	}
 	if s.Gate != nil {
-		routes = s.Gate(routes)
+		routes = PageVersion(s.Version, s.Gate(routes))
 	}
 	app := p.Handler(recovery(p.Logger(), fallback, http.NewCrossOriginProtection().Handler(routes)))
 	return security(s.CSP.Header(), s.Allow, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

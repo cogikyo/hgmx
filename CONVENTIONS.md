@@ -104,7 +104,8 @@ This spelling was verified with htmx 4.0.0 in Chromium and Firefox; WebKit is un
   - Emit `server.VersionConfig(version)` on `<body>` and wrap page handlers with `PageVersion`.
   - A GET or HEAD carrying a different build version gets a full reload; requests without the header pass through.
   - `scripts.Navigation` re-sends the config headers on history restores.
-  - Auth mounts `/auth/*` without `PageVersion`, so per-route wrappers leave those pages without version reloads.
+  - With `Site.Gate` set, `Site.Handler` wraps the gate in `PageVersion` with `Site.Version`, which covers every page, `/auth/*` included.
+  - Without a gate, `a.Mount` adds `/auth/*` without `PageVersion`, so per-route wrappers miss those pages.
     On browser-only sites, wrap the root handler returned by `Site.Handler` with `PageVersion` to cover them too.
 - **Per-page regions outside `#main`**, such as a breadcrumb, are listed in `hx-select-oob` and morphed.
   - Morph only regions whose attributes only the server writes.
@@ -116,6 +117,10 @@ This spelling was verified with htmx 4.0.0 in Chromium and Firefox; WebKit is un
   - A boosted 500 leaves the previous page marked in the nav; this is accepted.
 - **Links to non-page responses** get `hx-boost="false"` or `download`; otherwise `#main` ends up empty.
   - These include feeds, PDFs, `/healthz`, downloads and pages without `#main`.
+- **Sign-in loads as a full page.** Auth answers a signed-out htmx request or history restore with 204 and `HX-Redirect`.
+  - `next` is the request URL for a boosted GET or a restore, and the current page for other htmx requests.
+  - htmx requests and restores of the sign-in page itself also load it fully.
+  - Sites need no reload middleware of their own.
 - **Inheritance is explicit in htmx 4:** add `:inherited` on purpose and expect nothing implicit.
 
 **Load `scripts.Navigation` for the boost.**

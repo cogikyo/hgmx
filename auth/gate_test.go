@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -108,6 +109,45 @@ func TestGateRefusesEveryRegistration(t *testing.T) {
 	}
 	if got := g.Patterns(); len(got) != 1 || got[0] != "GET /assets/" {
 		t.Errorf("Patterns() = %q, want only the site's exemption", got)
+	}
+}
+
+func TestSigninReloadsHtmx(t *testing.T) {
+	a, err := New(nil, nil, config())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := site(private(t, a), http.NewServeMux(), slog.DiscardHandler)
+	signin := func(next string) string { return signinPath + "?" + url.Values{"next": {next}}.Encode() }
+	for _, tc := range []struct {
+		name, method, path string
+		header             map[string]string
+		code               int
+		to                 string
+	}{
+		{"plain", "GET", "/docs?q=a", nil, http.StatusSeeOther, signin("/docs?q=a")},
+		{"boosted", "GET", "/docs?q=a", map[string]string{"HX-Request": "true", "HX-Boosted": "true", "HX-Current-URL": apex + "/home"}, http.StatusNoContent, signin("/docs?q=a")},
+		{"widget", "POST", "/docs/save", map[string]string{"HX-Request": "true", "HX-Current-URL": apex + "/docs?q=a#top"}, http.StatusNoContent, signin("/docs?q=a")},
+		{"widget on another origin", "POST", "/docs/save", map[string]string{"HX-Request": "true", "HX-Current-URL": "https://evil.example/docs"}, http.StatusNoContent, signin("/docs/save")},
+		{"widget on an unsafe path", "POST", "/docs/save", map[string]string{"HX-Request": "true", "HX-Current-URL": apex + "//evil.example/docs"}, http.StatusNoContent, signin("/docs/save")},
+		{"boosted form", "POST", "/docs/save", map[string]string{"HX-Request": "true", "HX-Boosted": "true", "HX-Current-URL": apex + "/docs?q=a"}, http.StatusNoContent, signin("/docs?q=a")},
+		{"history restore", "GET", "/docs", map[string]string{"HX-History-Restore-Request": "true"}, http.StatusNoContent, signin("/docs")},
+		{"boosted sign-in", "GET", signin("/docs"), map[string]string{"HX-Request": "true", "HX-Boosted": "true"}, http.StatusNoContent, signin("/docs")},
+		{"stale page on account", "GET", accountPath, map[string]string{"HX-Request": "true", "HGMX-Version": "old"}, http.StatusNoContent, accountPath},
+	} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		for k, v := range tc.header {
+			r.Header.Set(k, v)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		got := w.Header().Get("HX-Redirect")
+		if tc.code == http.StatusSeeOther {
+			got = w.Header().Get("Location")
+		}
+		if w.Code != tc.code || got != tc.to || w.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("%s: %d to %q with Cache-Control %q, want %d to %q no-store", tc.name, w.Code, got, w.Header().Get("Cache-Control"), tc.code, tc.to)
+		}
 	}
 }
 

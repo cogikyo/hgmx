@@ -122,7 +122,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 	"runtime/debug"
 	"slices"
 	"time"
@@ -452,8 +451,7 @@ func (a *Auth) Require(allow func(*http.Request, User) bool, handler http.Handle
 		}
 		s, ok := a.session(r, h)
 		if !ok {
-			w.Header().Set("Cache-Control", "no-store")
-			http.Redirect(w, r, signinPath+"?"+url.Values{"next": {r.URL.RequestURI()}}.Encode(), http.StatusSeeOther)
+			toSignin(w, r, h, r.URL.RequestURI())
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, cached{h, s}))
