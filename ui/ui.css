@@ -98,10 +98,14 @@
     border-radius: var(--radius-control);
     font-weight: 600;
     cursor: pointer;
-    transition: all var(--beat-min) var(--ease);
+    transition-property: background-color, border-color, color, opacity, transform;
+    transition-duration: var(--beat-min);
+    transition-timing-function: var(--ease);
 
-    &:active {
-      transform: scale(0.98);
+    @media (prefers-reduced-motion: no-preference) {
+      &:active {
+        transform: scale(0.98);
+      }
     }
 
     &:focus-visible {
