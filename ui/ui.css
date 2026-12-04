@@ -12,8 +12,8 @@
     border-radius: var(--radius-surface);
     background: linear-gradient(
       to bottom,
-      color-mix(in oklch, var(--ui-line) 5%, transparent),
-      color-mix(in oklch, var(--ui-line) 9%, transparent)
+      color-mix(in oklch, var(--ui-base-300) 80%, var(--ui-inset)),
+      color-mix(in oklch, var(--ui-base-300) 90%, var(--ui-inset))
     );
 
     h1 {
@@ -161,7 +161,11 @@
     padding: 0.6rem 0.9rem;
     border: 1px solid color-mix(in oklch, var(--ui-error-401) 40%, transparent);
     border-radius: var(--radius-control);
-    background: color-mix(in oklch, var(--ui-error-401) 10%, transparent);
+    background: color-mix(
+      in oklab,
+      var(--ui-error-401) 10%,
+      color-mix(in oklch, var(--ui-base-300) 75%, var(--ui-inset))
+    );
     font-size: 0.875rem;
     color: var(--ui-error-300);
 
