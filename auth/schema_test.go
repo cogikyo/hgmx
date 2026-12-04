@@ -84,8 +84,8 @@ func TestSchema(t *testing.T) {
 		t.Fatal("Run created nothing on an empty database")
 	}
 	same("fresh")
-	if ddl := run(old); len(ddl) != 1 || !regexp.MustCompile(`^CREATE TABLE "hgmx_init"`).MatchString(ddl[0]) {
-		t.Errorf("Run on the Track schema issued %q, want only the ledger table", ddl)
+	if ddl := run(old); len(ddl) > 0 {
+		t.Errorf("Run on the Track schema issued %q, want no DDL", ddl)
 	}
 	same("upgraded")
 	for name, db := range map[string]*gorm.DB{"old": old, "fresh": fresh} {

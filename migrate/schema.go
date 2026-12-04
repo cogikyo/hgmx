@@ -2,7 +2,6 @@ package migrate
 
 import (
 	"context"
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -10,7 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
-	"slices"
+	"strings"
 
 	"github.com/pressly/goose/v3/lock"
 	"gorm.io/gorm"
@@ -32,14 +31,6 @@ type Schema struct {
 type Enum interface {
 	Create(tx *gorm.DB) error
 }
-
-type ledger struct {
-	Schema string `gorm:"primaryKey"`
-	File   string `gorm:"primaryKey"`
-	Sha256 string `gorm:"not null"`
-}
-
-func (ledger) TableName() string { return "hgmx_init" }
 
 type script struct {
 	file string
@@ -70,7 +61,9 @@ func Run(schemas ...Schema) cli.Command {
 // Up applies schemas to db in slice order; PGDATABASE must be set.
 // One connection holds the migration lock across two transactions.
 // The first commits all enums, which survive failure of the second.
-// The second runs pre SQL, AutoMigrate and post SQL, then rewrites hgmx_init.
+// The second runs pre SQL, AutoMigrate and post SQL.
+// On existing tables, AutoMigrate may only add nullable columns and non-unique indexes.
+// Up refuses any other change and rolls the second back.
 // Init files run on every up and must be idempotent and transactional.
 func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err error) {
 	files := make([]phases, len(schemas))
@@ -142,31 +135,29 @@ func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err 
 				}
 				return nil
 			}
-			var rows []ledger
 			for i, s := range schemas {
 				if err := exec(s, files[i].pre); err != nil {
 					return err
 				}
+				before, err := snapshot(tx)
+				if err != nil {
+					return fmt.Errorf("schema %s: catalog: %w", s.Name, err)
+				}
 				if err := tx.AutoMigrate(s.Models...); err != nil {
 					return fmt.Errorf("schema %s: models: %w", s.Name, err)
+				}
+				after, err := snapshot(tx)
+				if err != nil {
+					return fmt.Errorf("schema %s: catalog: %w", s.Name, err)
+				}
+				if changes := before.changes(after); len(changes) > 0 {
+					return fmt.Errorf("schema %s: models change existing tables beyond nullable columns and non-unique indexes; make these changes in init/pre SQL:\n\t%s", s.Name, strings.Join(changes, "\n\t"))
 				}
 				if err := exec(s, files[i].post); err != nil {
 					return err
 				}
-				for _, f := range slices.Concat(files[i].pre, files[i].post) {
-					rows = append(rows, ledger{s.Name, f.file, fmt.Sprintf("%x", sha256.Sum256(f.sql))})
-				}
 			}
-			if err := tx.AutoMigrate(&ledger{}); err != nil {
-				return err
-			}
-			if err := tx.Exec("DELETE FROM hgmx_init").Error; err != nil {
-				return err
-			}
-			if len(rows) == 0 {
-				return nil
-			}
-			return tx.Create(&rows).Error
+			return nil
 		})
 	})
 	if err != nil {

@@ -94,7 +94,7 @@ var (
 	}
 	ruleAutoMigrate = &rule{
 		"gorm/no-automigrate",
-		"schema changes run only through migrate.Run, which holds the migration lock, commits enums first, and records init files",
+		"schema changes run only through migrate.Run, which holds the migration lock, commits enums first, and refuses generated changes to existing tables beyond additions",
 		"add the model to the package's migrate.Schema and let migrate.Run apply it",
 	}
 	ruleGlobal = &rule{

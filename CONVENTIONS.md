@@ -572,10 +572,11 @@ The check exempts test files.
 ### Gorm: No AutoMigrate
 
 **Sites call `migrate.Run`, never `AutoMigrate` directly or migrations at server startup.**
-GORM models and tags define the target schema; `Run` supplies the lock, enum phase and init-file ledger.
+GORM models and tags define the target schema; `Run` supplies the lock, enum phase and init files.
 
-**Do not switch a production site to `Run` until COGICTL's migrate gate is live; hgmx.dev moves first.**
-Existing sites stay on the old path until that gate is ready.
+**A production site whose schemas all come from hgmx, such as `auth.Schema`, may switch to `Run` once KILN says its migrate phase is live; hgmx.dev moves first.**
+A site with its own models switches only on this hgmx version or later, after a restore drill: run `up` on a restored copy of its production database and compare the schema.
+Until then, existing sites stay on the old path.
 Auth's schema stays frozen until the legacy path is removed.
 
 ### Register a Schema
@@ -585,7 +586,8 @@ Register `migrate.Run(auth.Schema, store.Schema)` under `"migrate"` in `cli.Disp
 `Run` opens a pool from `PG*` env, closes it before returning, and accepts only `up`; it refuses `down` and `status`.
 Call `migrate.Up(ctx, db, schemas, out)` directly when a caller already holds a `*gorm.DB` pool.
 Put library schemas before site schemas that depend on them.
-Both `Run` and `Up` require `PGDATABASE`; the COGICTL gate owns schema comparison and deployment approval.
+Both `Run` and `Up` require `PGDATABASE`.
+`Up` refuses generated changes to existing tables beyond additions; kiln decides when to migrate and approves releases.
 
 When SQL is needed, put files in `store/init/pre/*.sql` or `store/init/post/*.sql`.
 Import `embed`, declare `//go:embed init` above `var initFS embed.FS`, and set `Init: initFS` in `Schema`.
@@ -599,22 +601,29 @@ One connection holds an advisory lock across both transactions:
 1. **Commit enums** for every schema in one transaction.
 2. **Apply schemas** in slice order in a second transaction.
    - Run each schema's pre files, AutoMigrate its models, then run its post files.
-   - Rewrite the `hgmx_init` ledger after all schemas succeed.
+   - Refuse the transaction if AutoMigrate changed an existing table beyond the additions in [Model Changes](#model-changes).
 
 Each transaction sets a 5-second `lock_timeout`.
-With transactional init SQL, a failed second transaction rolls back its schema, SQL and ledger changes, but the enum labels remain committed.
-The ledger is a snapshot of `(schema, file, sha256)`, with paths such as `pre/fix.sql` and hashes of the exact file bytes.
-It is not migration history: **every file runs on every `up`**, in filename order within its phase, so SQL must be idempotent.
+With transactional init SQL, a refused or failed second transaction rolls back its schema and SQL changes, but the enum labels remain committed.
+Init files are not migration history: **every file runs on every `up`**, in filename order within its phase, so SQL must be idempotent.
 Init SQL runs inside the second transaction: no `CONCURRENTLY`, `COMMIT` or `ROLLBACK`.
 A file that commits can persist changes before `Run` reports the violation.
 
 ### Model Changes
 
-**Additive model changes need no SQL file.**
-For a changed CHECK, index or foreign key, add a small pre file that drops the old object with `IF EXISTS`; AutoMigrate recreates it from the model tag.
-The tag stays the only definition of that object.
+**New tables, nullable columns with any default, and non-unique indexes need no SQL file.**
+On a table that existed before AutoMigrate ran, `Up` refuses every other change AutoMigrate makes, with no opt-out.
+That covers changed types, nullability, defaults, constraints and indexes, and new NOT NULL columns, CHECKs, unique constraints, unique indexes and foreign keys.
+The refusal names the schema, table and object; make that change in an `init/pre` file and give the model the matching tag, so fresh databases get the same shape.
+
+For a changed CHECK, index or foreign key, the pre file makes the whole change: drop the old object with `IF EXISTS` and add the new one under the tag's name.
+AutoMigrate cannot add it back, since `Up` refuses new constraints and unique indexes on an existing table.
+Use `ALTER TABLE IF EXISTS` so the file does nothing before the table exists.
 A drop or rename also needs a pre file to remove the old shape; preserve any data needed for a rename before dropping it.
 Delete the fix-up file once every database has crossed the change.
+
+`Up` sees only the changes AutoMigrate makes, and GORM silently skips some model changes, such as `not null` added to an existing column or `default:''` on a column without a default.
+A restore drill must check nullability and defaults explicitly.
 
 GORM's generated names follow Postgres defaults: `<table>_<cols>_key`, `_check`, `_fkey` and `_idx`.
 Explicit tag names still take precedence.
@@ -623,12 +632,17 @@ Use post files for work that needs the migrated tables, such as cross-package fo
 **Deprecated in v0.8.0:** `Step`, `Track`, `Command` and `auth.Track` still work; removal is planned for v0.10.0, after all six sites switch to `migrate.Run`.
 Until cutover, keep applied steps unchanged and independent of live models; their import and `migrate/no-live-models` checks still apply.
 
+### Models Over an Existing Schema
+
+A model can adopt a table that a pre file created with `CREATE TABLE IF NOT EXISTS`, when the columns and constraint names match the model's tags; the first `up` and every rerun pass.
+Init files fall outside the comparison, so an earlier schema's post file may alter an object, and the next schema's comparison starts from the result.
+
 ### Deploy Contract
 
-**The legacy deploy hook uses `runtime.migrate = true` to run `<site> migrate up` as `ExecStartPre`** on every start and restart, with the unit's user, environment, credentials and sandbox.
-The unit uses `Restart=always` with a 2-second restart delay.
-A failed migration prevents `ExecStart` and is retried; it does not leave the old process running.
-Do not use this hook for `migrate.Run`; production cutover waits for the COGICTL gate above.
+**Kiln's migrate phase is the only automatic migration; a site unit runs no migration when it starts.**
+When kiln migrates a release of a site with `runtime.migrate = true`, the host stops the site, dumps its database with `pg_dump -Fc`, and runs the new release's `<site> migrate up` before switching to it.
+If that phase fails, the host tries to restart the stopped units and keeps the old release.
+A hand deploy that moves a migrate site's release must repeat the stop, dump and migrate steps.
 Production never runs `down`; rollback reverts binaries only.
 
 **While auth schema v5 is live, rollback to v0.3.0 or older weakens credential isolation.**
@@ -894,7 +908,7 @@ The packages are:
 - **`render`** buffers templ HTML with cache validation.
 - **`telemetry`** owns local logging, OTLP export and browser beacons.
 - **`pg`** owns Postgres connections, column types and query scopes; `pg/pgtest` supplies test databases.
-- **`migrate`** applies GORM models and idempotent init SQL under a session lock, plus the deprecated step-based path (removal planned for v0.10.0).
+- **`migrate`** applies GORM models and idempotent init SQL under a session lock and refuses model changes to existing tables beyond additions; it also keeps the deprecated step-based path (removal planned for v0.10.0).
 - **`auth`** provides passwordless accounts, origin-bound sessions and the native Connect API.
 - **`mail`** queues messages for background delivery and builds the SMTP sender from env.
 - **`credential`** declares site secrets, exports `credentials.json` and runs live provider checks.

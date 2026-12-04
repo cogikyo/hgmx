@@ -28,7 +28,8 @@ The [site layout](CONVENTIONS.md#layout) keeps the root free of Go packages and 
 The scaffold serves Home, About and a full-page 404 without Postgres, using system-ui and OFL-licensed Iosevka fonts.
 Set `PGHOST`, `PGDATABASE` and `PGUSER` for the database and `OTEL_*` for telemetry.
 Serving never migrates; register `migrate.Run` with `cli.Dispatch` as described in [Migrations](CONVENTIONS.md#migrations).
-Production cutover waits for COGICTL's migrate gate; read [the deploy contract](CONVENTIONS.md#deploy-contract) before switching.
+In production, only kiln's migrate phase runs `migrate up`; read [the deploy contract](CONVENTIONS.md#deploy-contract) before switching.
+A site switches to `Run` once that phase is live, and a site with its own models also needs a restore drill first; see [the switch rule](CONVENTIONS.md#gorm-no-automigrate).
 
 ## Site Commands
 
@@ -118,7 +119,7 @@ Before planning a store release, read [App Launch Requirements](CONVENTIONS.md#a
 - **`telemetry`** exports OTLP/HTTP traces, logs and metrics from `OTEL_*` settings, with local logging and a browser beacon.
 - **`pg`** opens Postgres from `PG*` settings and supplies IDs, JSON, enums and query scopes; `pg/pgtest` supplies test databases.
   - `pg.Open` stays lazy; use `pg.Ping(ctx, db)` to require connectivity at startup.
-- **`migrate`** applies GORM models and idempotent init SQL with an enum phase and a session lock.
+- **`migrate`** applies GORM models and idempotent init SQL with an enum phase and a session lock, and refuses model changes to existing tables beyond additions.
 - **`auth`** provides passwordless accounts, origin-bound sessions and the native Connect API.
 - **`private`** tests that a private site's gate refuses signed-out requests outside its exemptions.
 - **`mail`** queues messages for background delivery and builds the SMTP sender from env.

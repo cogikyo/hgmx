@@ -2,7 +2,6 @@ package migrate_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"os"
@@ -41,6 +40,14 @@ type itemNote struct {
 
 func (itemNote) TableName() string { return "items" }
 
+type itemOwned struct {
+	ID      string
+	Note    string
+	OwnerID string
+}
+
+func (itemOwned) TableName() string { return "items" }
+
 func kinds(values ...string) []migrate.Enum {
 	return []migrate.Enum{pg.Enum[string]{Name: "item_kind", Values: values}}
 }
@@ -75,24 +82,16 @@ func files(m map[string]string) fstest.MapFS {
 	return fsys
 }
 
-func ledger(t *testing.T, db *gorm.DB) string {
-	t.Helper()
-	return scalar[string](t, db, "SELECT coalesce(string_agg(schema || ' ' || file || ' ' || sha256, ', ' ORDER BY schema, file), '') FROM hgmx_init")
-}
-
-func digest(sql string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(sql))) }
-
 func TestFailedUp(t *testing.T) {
 	db := open(t)
 	if err := up(t, db, migrate.Schema{Name: "site", Enums: kinds("a"), Models: []any{&itemNote{}}, Init: files(map[string]string{"init/post/a.sql": "SELECT 1"})}); err != nil {
 		t.Fatal(err)
 	}
-	before := ledger(t, db)
 
 	err := up(t, db, migrate.Schema{
 		Name:   "site",
 		Enums:  kinds("a", "c"),
-		Models: []any{&owner{}, &item{}},
+		Models: []any{&owner{}, &itemOwned{}},
 		Init:   files(map[string]string{"init/post/a.sql": "SELECT 2", "init/post/b.sql": "SELECT 1/0"}),
 	})
 	if err == nil || !strings.Contains(err.Error(), "post/b.sql") {
@@ -104,30 +103,8 @@ func TestFailedUp(t *testing.T) {
 	if scalar[bool](t, db, "SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_name = 'items' AND column_name = 'owner_id')") {
 		t.Error("failed up left the items.owner_id column")
 	}
-	if got := ledger(t, db); got != before {
-		t.Errorf("failed up changed the ledger to %q, want %q", got, before)
-	}
 	if !scalar[bool](t, db, "SELECT 'c' = ANY (enum_range(NULL::item_kind)::text[])") {
 		t.Error("failed up lost the enum label committed before it")
-	}
-}
-
-func TestLedgerSnapshot(t *testing.T) {
-	db := open(t)
-	pre, post := "CREATE TABLE IF NOT EXISTS notes (id int)", "SELECT 1"
-	init := files(map[string]string{"init/pre/notes.sql": pre, "init/post/check.sql": post})
-	if err := up(t, db, migrate.Schema{Name: "auth"}, migrate.Schema{Name: "site", Init: init}); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := ledger(t, db), "site post/check.sql "+digest(post)+", site pre/notes.sql "+digest(pre); got != want {
-		t.Fatalf("ledger %q, want %q", got, want)
-	}
-	delete(init, "init/pre/notes.sql")
-	if err := up(t, db, migrate.Schema{Name: "site", Init: init}); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := ledger(t, db), "site post/check.sql "+digest(post); got != want {
-		t.Errorf("ledger %q after removing pre/notes.sql, want %q", got, want)
 	}
 }
 
