@@ -214,9 +214,7 @@ func runRules(s site) ([]finding, error) {
 	if err := a.gomod(); err != nil {
 		return nil, err
 	}
-	if err := a.hgmx(); err != nil {
-		return nil, err
-	}
+	a.hgmx()
 	if err := a.skills(); err != nil {
 		return nil, err
 	}

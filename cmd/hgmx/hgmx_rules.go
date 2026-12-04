@@ -14,16 +14,13 @@ import (
 	"golang.org/x/mod/semver"
 )
 
-func (a *audit) hgmx() error {
+func (a *audit) hgmx() {
 	if a.site.mod.Module.Mod.Path == hgmxPath {
-		return nil
+		return
 	}
-	data, err := os.ReadFile(a.site.path("go.mod"))
-	if err != nil {
-		return err
-	}
-	public, bad := readRing(a.site.mod, data)
-	for _, f := range bad {
+	public, bad := a.site.ring()
+	version, dups := a.site.hgmxPin()
+	for _, f := range slices.Concat(bad, dups) {
 		a.report(f)
 	}
 	if !slices.ContainsFunc(a.site.mod.Tool, func(t *modfile.Tool) bool { return t.Path == hgmxTool }) {
@@ -37,27 +34,27 @@ func (a *audit) hgmx() error {
 			fix: "remove this replace; use go.work to develop against a local hgmx checkout",
 		})
 	}
-	if len(bad) > 0 || len(replaces) > 0 || a.site.version(hgmxPath) == "" {
-		return nil
+	if len(bad) > 0 || len(dups) > 0 || len(replaces) > 0 || version == "" {
+		return
 	}
 	latest, err := latestHgmx(context.Background())
 	if err == nil {
-		err = a.hgmxLatest(latest, public)
+		err = a.hgmxLatest(latest, public, version)
 	}
 	if err != nil {
 		// Keep offline site work possible when the ring's target cannot be resolved.
 		newLogger(logLevel, os.Stderr).Warn("Could not resolve "+targetName(public)+"; skipping hgmx-latest", slog.String("error", err.Error()))
 	}
-	return nil
 }
 
-func readRing(mod *modfile.File, data []byte) (public bool, bad []finding) {
+func (s site) ring() (public bool, bad []finding) {
+	module := s.mod.Module.Syntax
 	above := map[int]string{}
-	for _, c := range mod.Module.Syntax.Before {
+	for _, c := range module.Before {
 		above[c.Start.Line] = strings.TrimSpace(c.Token)
 	}
 	ring, n := 0, 0
-	for line := range strings.Lines(string(data)) {
+	for line := range strings.Lines(string(s.raw)) {
 		n++
 		i := strings.Index(line, "hgmx:ring")
 		if i < 0 {
@@ -69,6 +66,9 @@ func readRing(mod *modfile.File, data []byte) (public bool, bad []finding) {
 		f := finding{file: "go.mod", line: n, col: i + 1, rule: ruleHgmxRing}
 		tok, ok := above[n]
 		switch {
+		case module.InBlock:
+			f.msg = "hgmx:ring with a module block; the ring needs a one-line module statement"
+			f.fix = "write module " + s.mod.Module.Mod.Path + " on one line, then keep one //hgmx:ring public line directly above it"
 		case !ok:
 			f.msg = "hgmx:ring outside the comment lines directly above module"
 		case tok != "//hgmx:ring public" && tok != "//hgmx:ring internal":
@@ -82,6 +82,27 @@ func readRing(mod *modfile.File, data []byte) (public bool, bad []finding) {
 		bad = append(bad, f)
 	}
 	return public, bad
+}
+
+func (s site) hgmxPin() (version string, dups []finding) {
+	var first *modfile.Require
+	for _, r := range s.mod.Require {
+		switch {
+		case r.Mod.Path != hgmxPath:
+		case first == nil:
+			first = r
+		default:
+			dups = append(dups, finding{
+				file: "go.mod", line: r.Syntax.Start.Line, col: modCol(r.Syntax), rule: ruleHgmxLatest,
+				msg: fmt.Sprintf("second %s requirement; line %d requires %s", hgmxPath, first.Syntax.Start.Line, first.Mod.Version),
+				fix: "keep one " + hgmxPath + " requirement and delete the others",
+			})
+		}
+	}
+	if first == nil || len(dups) > 0 {
+		return "", dups
+	}
+	return first.Mod.Version, nil
 }
 
 func targetName(public bool) string {
@@ -119,8 +140,7 @@ func (r hgmxRefs) current(version string) bool {
 	return r.tags[version] == r.master
 }
 
-func (a *audit) hgmxLatest(latest hgmxRefs, public bool) error {
-	v := a.site.version(hgmxPath)
+func (a *audit) hgmxLatest(latest hgmxRefs, public bool, v string) error {
 	rev, behind, err := latest.target(public, v)
 	if err != nil || !behind {
 		return err

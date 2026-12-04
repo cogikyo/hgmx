@@ -41,7 +41,7 @@ Run these from the site's module root; there is no justfile.
 | `go tool hgmx dev [-- site flags…]` | Watch templ and CSS; restart the site with disk-backed static files |
 | `go tool hgmx fmt`                  | Format Go and templ                                                 |
 | `go tool hgmx migrate …`            | Run `go run ./cmd/server migrate …`                                 |
-| `go tool hgmx update`               | Update hgmx to the site's ring target and tidy                      |
+| `go tool hgmx update`               | Move hgmx to the site's ring target, then sync skills               |
 | `go tool hgmx credentials`          | Build the site and write `credentials.json`                         |
 | `go tool hgmx credentials check …`  | Test SMTP and Google client authentication                          |
 | `go tool hgmx check`                | Check generated files, rules, credentials, format, vet, build, test |
@@ -57,7 +57,7 @@ Missing executables or a socket bind failure skip the test unless `HGMX_PGTEST=r
 ## Agent Skills
 
 hgmx ships harness-neutral agent skills for sites, Connect APIs, SwiftUI apps, Compose apps and Stripe payments.
-Run `go tool hgmx skills` to install them in `.agents/skills/`; `go tool hgmx update` re-syncs them when updating hgmx.
+Run `go tool hgmx skills` to install them in `.agents/skills/`; `go tool hgmx update` re-syncs them, even when hgmx's version does not change.
 When `.claude/` exists, hgmx also links the skills into `.claude/skills/`.
 Put site-specific rules in `SITE.md` beside a skill's `SKILL.md`; they override the skill, and hgmx never changes them.
 Do not edit managed copies: the `hgmx-skills` check reports drift, and sync stops on edits with instructions to move them into `SITE.md`.

@@ -22,6 +22,7 @@ const (
 
 type site struct {
 	dir string
+	raw []byte
 	mod *modfile.File
 }
 
@@ -41,7 +42,7 @@ func loadSite(dir string) (site, error) {
 	if mod.Module == nil {
 		return site{}, errors.New("go.mod declares no module path")
 	}
-	return site{dir: dir, mod: mod}, nil
+	return site{dir: dir, raw: data, mod: mod}, nil
 }
 
 func (s site) path(rel string) string {

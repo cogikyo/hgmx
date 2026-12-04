@@ -2,15 +2,19 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
+	"maps"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -149,36 +153,66 @@ func updateCmd() int {
 	if len(replaces) > 0 {
 		return 1
 	}
-	data, err := os.ReadFile(s.path("go.mod"))
-	if err != nil {
-		log.Error("Failed to read go.mod", slog.String("error", err.Error()))
-		return 1
-	}
-	public, bad := readRing(s.mod, data)
+	public, bad := s.ring()
 	for _, f := range bad {
-		log.Error("Refusing to update with an invalid ring line; "+f.rule.fix,
+		log.Error("Refusing to update with an invalid ring line; "+cmp.Or(f.fix, f.rule.fix),
 			slog.String("file", f.file), slog.Int("line", f.line), slog.String("problem", f.msg))
 	}
-	if len(bad) > 0 {
+	version, dups := s.hgmxPin()
+	for _, f := range dups {
+		log.Error("Refusing to update with more than one hgmx requirement; "+f.fix,
+			slog.String("file", f.file), slog.Int("line", f.line), slog.String("problem", f.msg))
+	}
+	if len(bad) > 0 || len(dups) > 0 {
 		return 1
 	}
-	old, oldTempl := s.version(hgmxPath), s.version(templPath)
-	if old == "" {
-		old = "(none)"
+	old, oldTempl := cmp.Or(version, "(none)"), s.version(templPath)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	latest, err := latestHgmx(ctx)
+	if err != nil {
+		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
+		return 1
+	}
+	rev, behind, err := latest.target(public, version)
+	if err != nil {
+		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
+		return 1
+	}
+	if public && !behind {
+		log.Info("hgmx " + old + " is already at or above the newest tag " + rev + "; go.mod unchanged")
+		before := skillTree(s)
+		if err := syncSkills(ctx, log, s, append(moduleEnv(), "GOFLAGS="+readonly)); err != nil {
+			log.Error("Skill sync failed; resolve the files above, then run go tool hgmx skills", slog.String("error", err.Error()))
+			return 1
+		}
+		if !maps.Equal(before, skillTree(s)) {
+			log.Info("Next: go tool hgmx check")
+		}
+		return 0
+	}
+	if !public {
+		target, err := hgmxVersion(ctx, rev)
+		if err != nil {
+			log.Error("Could not resolve hgmx master commit's module version; update aborted", slog.String("commit", rev), slog.String("error", err.Error()))
+			return 1
+		}
+		if semver.Compare(target, version) < 0 {
+			log.Error("Refusing to downgrade hgmx", slog.String("current", old), slog.String("target", target), slog.String("master", rev))
+			return 1
+		}
 	}
 	originals := []struct {
 		name   string
 		data   []byte
 		exists bool
-	}{{name: "go.mod"}, {name: "go.sum"}}
-	for i := range originals {
-		f := &originals[i]
-		f.data, err = os.ReadFile(s.path(f.name))
-		f.exists = err == nil
-		if err != nil && !(f.name == "go.sum" && errors.Is(err, os.ErrNotExist)) {
-			log.Error("Failed to snapshot module file", slog.String("file", f.name), slog.String("error", err.Error()))
-			return 1
-		}
+	}{{name: "go.mod", data: s.raw, exists: true}, {name: "go.sum"}}
+	sum := &originals[1]
+	sum.data, err = os.ReadFile(s.path(sum.name))
+	sum.exists = err == nil
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		log.Error("Failed to snapshot module file", slog.String("file", sum.name), slog.String("error", err.Error()))
+		return 1
 	}
 	restore := func() {
 		restored := true
@@ -199,33 +233,6 @@ func updateCmd() int {
 		}
 		if restored {
 			log.Info("Restored go.mod and go.sum to their pre-update state")
-		}
-	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	latest, err := latestHgmx(ctx)
-	if err != nil {
-		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
-		return 1
-	}
-	rev, behind, err := latest.target(public, s.version(hgmxPath))
-	if err != nil {
-		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
-		return 1
-	}
-	if public && !behind {
-		log.Info("hgmx " + old + " is already at or above the newest tag " + rev + "; go.mod unchanged")
-		return 0
-	}
-	if !public {
-		target, err := hgmxVersion(ctx, rev)
-		if err != nil {
-			log.Error("Could not resolve hgmx master commit's module version; update aborted", slog.String("commit", rev), slog.String("error", err.Error()))
-			return 1
-		}
-		if semver.Compare(target, s.version(hgmxPath)) < 0 {
-			log.Error("Refusing to downgrade hgmx", slog.String("current", old), slog.String("target", target), slog.String("master", rev))
-			return 1
 		}
 	}
 	for _, args := range [][]string{
@@ -252,12 +259,9 @@ func updateCmd() int {
 		return 1
 	}
 	s = updated
-	log.Info("hgmx " + old + " → " + s.version(hgmxPath))
-	log.Info("Running go tool hgmx skills")
-	cmd := exec.CommandContext(ctx, "go", "tool", "hgmx", "--log-level", logLevel, "skills")
-	cmd.Dir, cmd.Env = s.dir, moduleEnv()
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	now, _ := s.hgmxPin()
+	log.Info("hgmx " + old + " → " + now)
+	if err := syncSkills(ctx, log, s, moduleEnv()); err != nil {
 		log.Error("Skill sync failed after the update; resolve the files above, then run go tool hgmx skills", slog.String("error", err.Error()))
 		return 1
 	}
@@ -267,4 +271,36 @@ func updateCmd() int {
 	}
 	log.Info("Next: " + next)
 	return 0
+}
+
+func syncSkills(ctx context.Context, log *slog.Logger, s site, env []string) error {
+	log.Info("Running go tool hgmx skills")
+	cmd := exec.CommandContext(ctx, "go", "tool", "hgmx", "--log-level", logLevel, "skills")
+	cmd.Dir, cmd.Env = s.dir, env
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+func skillTree(s site) map[string]string {
+	tree := map[string]string{}
+	for _, dir := range []string{skillsDir, claudeSkills} {
+		filepath.WalkDir(s.path(dir), func(name string, d fs.DirEntry, err error) error {
+			var data []byte
+			switch {
+			case err != nil:
+			case d.Type()&fs.ModeSymlink != 0:
+				var target string
+				target, err = os.Readlink(name)
+				data = []byte(target)
+			case d.Type().IsRegular():
+				data, err = os.ReadFile(name)
+			}
+			if err != nil {
+				data = []byte(err.Error())
+			}
+			tree[name] = string(data)
+			return nil
+		})
+	}
+	return tree
 }

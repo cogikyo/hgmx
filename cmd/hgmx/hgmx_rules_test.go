@@ -121,17 +121,8 @@ func TestHgmxLatest(t *testing.T) {
 		{"public-above", true, "v0.3.1-0.20261204020459-" + latest, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			dir := t.TempDir()
-			mod := "module example.com/site\n\ngo 1.27.0\n\nrequire " + hgmxPath + " " + tt.version + "\n"
-			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			s, err := loadSite(dir)
-			if err != nil {
-				t.Fatal(err)
-			}
-			a := &audit{site: s}
-			if err := a.hgmxLatest(refs, tt.public); err != nil {
+			a := &audit{}
+			if err := a.hgmxLatest(refs, tt.public, tt.version); err != nil {
 				t.Fatal(err)
 			}
 			var got strings.Builder
@@ -156,9 +147,7 @@ func TestHgmxTool(t *testing.T) {
 			t.Fatal(err)
 		}
 		a := &audit{site: s}
-		if err := a.hgmx(); err != nil {
-			t.Fatal(err)
-		}
+		a.hgmx()
 		want := 0
 		if tool == "" {
 			want = 1
@@ -184,9 +173,7 @@ func TestHgmxOffline(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := &audit{site: s}
-	if err := a.hgmx(); err != nil {
-		t.Fatal(err)
-	}
+	a.hgmx()
 	if len(a.findings) != 0 {
 		t.Fatalf("offline findings: %v", a.findings)
 	}
@@ -203,6 +190,8 @@ func TestHgmxRing(t *testing.T) {
 	const master = "go.mod [hgmx-latest] site requires hgmx v0.2.0; master resolves to 294690d89e1a\n"
 	const tag = "go.mod [hgmx-latest] site requires hgmx v0.2.0; the public ring's newest tag is v0.3.0-beta.10\n"
 	const outside = " [hgmx-ring] hgmx:ring outside the comment lines directly above module\n"
+	const block = " [hgmx-ring] hgmx:ring with a module block; the ring needs a one-line module statement\n"
+	moduleBlock := strings.Replace(mod, "module example.com/site", "module (\n\texample.com/site\n)", 1)
 	for _, tt := range []struct {
 		name string
 		mod  string
@@ -218,6 +207,9 @@ func TestHgmxRing(t *testing.T) {
 		{"trailing", strings.Replace(mod, "v0.2.0", "v0.2.0 //hgmx:ring public", 1), "go.mod:5:40" + outside},
 		{"detached", "//hgmx:ring public\n\n" + mod, "go.mod:1:1" + outside},
 		{"duplicate", "//hgmx:ring public\n//hgmx:ring internal\n" + mod, "go.mod:2:1 [hgmx-ring] second ring line; line 1 declares the ring\n"},
+		{"above-module-block", "//hgmx:ring public\n" + moduleBlock, "go.mod:1:1" + block},
+		{"inside-module-block", strings.Replace(moduleBlock, "(\n", "(\n\t//hgmx:ring public\n", 1), "go.mod:2:2" + block},
+		{"duplicate-require", mod + "\nrequire " + hgmxPath + " v0.3.0\n", "go.mod:9:9 [hgmx-latest] second " + hgmxPath + " requirement; line 5 requires v0.2.0\n"},
 		{"bad-value", "//hgmx:ring parked\n" + mod, `go.mod:1:1 [hgmx-ring] "//hgmx:ring parked" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
 		{"extra-text", "//hgmx:ring public // betas\n" + mod, `go.mod:1:1 [hgmx-ring] "//hgmx:ring public // betas" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
 		{"equals", "//hgmx:ring=public\n" + mod, `go.mod:1:1 [hgmx-ring] "//hgmx:ring=public" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
@@ -241,9 +233,7 @@ func TestHgmxRing(t *testing.T) {
 			if err := a.directives("go.mod"); err != nil {
 				t.Fatal(err)
 			}
-			if err := a.hgmx(); err != nil {
-				t.Fatal(err)
-			}
+			a.hgmx()
 			var got strings.Builder
 			for _, f := range a.resolve(true) {
 				got.WriteString(f.String() + "\n")
@@ -279,9 +269,7 @@ func TestHgmxReplace(t *testing.T) {
 				t.Fatal(err)
 			}
 			a := &audit{site: s}
-			if err := a.hgmx(); err != nil {
-				t.Fatal(err)
-			}
+			a.hgmx()
 			if len(a.findings) != len(tt.paths) {
 				t.Fatalf("findings: %v; want %d", a.findings, len(tt.paths))
 			}
@@ -295,6 +283,127 @@ func TestHgmxReplace(t *testing.T) {
 				}
 				if f.msg != "replace "+path+" overrides the pinned hgmx version" || f.fix != "remove this replace; use go.work to develop against a local hgmx checkout" {
 					t.Fatalf("unexpected finding: %+v", f)
+				}
+			}
+		})
+	}
+}
+
+func TestUpdate(t *testing.T) {
+	bin := t.TempDir()
+	calls := filepath.Join(t.TempDir(), "calls")
+	for name, script := range map[string]string{
+		"git": "#!/bin/sh\necho git >> \"$CALLS\"\nprintf '%s' '" + hgmxRefLines + "'\n",
+		"go": "#!/bin/sh\necho \"$GOFLAGS $*\" >> \"$CALLS\"\ncase $1 in\n" +
+			"get) echo edited > go.mod; echo edited > go.sum ;;\n" +
+			"mod) exit 1 ;;\n" +
+			"tool) echo synced > .agents/skills/hgmx.sum ;;\n" +
+			"esac\n",
+	} {
+		if err := os.WriteFile(filepath.Join(bin, name), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("CALLS", calls)
+	level := logLevel
+	logLevel = "info"
+	t.Cleanup(func() { logLevel = level })
+	module := func(version string) string {
+		return "module example.com/site\n\ngo 1.27.0\n\nrequire " + hgmxPath + " " + version + "\n\ntool " + hgmxTool + "\n"
+	}
+	const ring = "//hgmx:ring public\n"
+	const sum = "example.com/dependency v1.0.0 h1:AAAA=\n"
+	const skills = "-mod=readonly tool hgmx --log-level info skills\n"
+	for _, tt := range []struct {
+		name    string
+		mod     string
+		synced  bool
+		lockSum bool
+		code    int
+		calls   string
+		say     string
+		next    bool
+	}{
+		{
+			name: "duplicate-require", mod: module("v0.2.0") + "\nrequire " + hgmxPath + " v0.3.0\n",
+			code: 1, say: "Refusing to update with more than one hgmx requirement",
+		},
+		{
+			name: "module-block", mod: strings.Replace(module("v0.2.0"), "module example.com/site", "module (\n\t//hgmx:ring public\n\texample.com/site\n)", 1),
+			code: 1, say: "Refusing to update with an invalid ring line",
+		},
+		{
+			name: "public-current", mod: ring + module("v0.3.0-beta.10"), lockSum: true,
+			calls: "git\n" + skills, say: "already at or above the newest tag v0.3.0-beta.10", next: true,
+		},
+		{
+			name: "public-synced", mod: ring + module("v0.3.0-beta.10"), synced: true,
+			calls: "git\n" + skills, say: "already at or above the newest tag v0.3.0-beta.10",
+		},
+		{
+			name: "restore", mod: ring + module("v0.2.0"),
+			code: 1, calls: "git\n-mod=mod get -tool " + hgmxTool + "@v0.3.0-beta.10\n-mod=mod mod tidy\n", say: "Restored go.mod and go.sum",
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.MkdirAll(filepath.Join(dir, skillsDir), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			files := map[string]string{"go.mod": tt.mod, "go.sum": sum}
+			if tt.synced {
+				files[filepath.Join(skillsDir, "hgmx.sum")] = "synced\n"
+			}
+			for name, data := range files {
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.lockSum {
+				if err := os.Chmod(filepath.Join(dir, "go.sum"), 0); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.Remove(calls); err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			out, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Chdir(dir)
+			stderr := os.Stderr
+			os.Stderr = out
+			code := updateCmd()
+			os.Stderr = stderr
+			if err := out.Close(); err != nil {
+				t.Fatal(err)
+			}
+			log, err := os.ReadFile(out.Name())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if code != tt.code || !strings.Contains(string(log), tt.say) || strings.Contains(string(log), "Next: go tool hgmx check") != tt.next {
+				t.Fatalf("exit %d, want %d; log:\n%s", code, tt.code, log)
+			}
+			got, err := os.ReadFile(calls)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if string(got) != tt.calls {
+				t.Fatalf("calls:\n%swant:\n%s", got, tt.calls)
+			}
+			if err := os.Chmod(filepath.Join(dir, "go.sum"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"go.mod", "go.sum"} {
+				data, err := os.ReadFile(filepath.Join(dir, name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if string(data) != files[name] {
+					t.Fatalf("%s changed:\n%s", name, data)
 				}
 			}
 		})
