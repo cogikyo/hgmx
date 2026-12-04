@@ -21,9 +21,7 @@ func (a *Auth) account(w http.ResponseWriter, r *http.Request, h *host) {
 	if !ok {
 		return
 	}
-	if u := a.renew(w, r, s); u != nil {
-		w = u
-	}
+	a.renew(w, r, s)
 	a.accountPage(w, r, h, s, http.StatusOK, "")
 }
 

@@ -1,7 +1,0 @@
-.agents/skills/ [hgmx-skills] hgmx skills not installed
-go.mod [hgmx-tool] missing tool github.com/cogikyo/hgmx/cmd/hgmx
-go.mod:7:1 [hgmx-latest] replace github.com/cogikyo/hgmx overrides the pinned hgmx version
-routes/routes.go:5:11 [private/mux] http.NewServeMux bypasses private.Test; use server.NewMux or Sub instead
-routes/routes.go:8:9 [private/mux] http.NewServeMux bypasses private.Test; use server.NewMux or Sub instead
-routes/routes.go:9:25 [private/mux] http.StripPrefix shifts paths under private.Test; use server.NewMux or Sub instead
-routes/routes.go:13:22 [private/mux] http.StripPrefix shifts paths under private.Test; use server.NewMux or Sub instead

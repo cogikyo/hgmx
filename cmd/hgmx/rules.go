@@ -112,11 +112,6 @@ var (
 		"os.Exit and log.Fatal skip deferred calls and graceful shutdown",
 		"return the error and let main exit",
 	}
-	rulePrivateMux = &rule{
-		"private/mux",
-		"private.Test probes only routes recorded on a server.Mux, and http.StripPrefix shifts sub-router paths out from under it",
-		"use server.NewMux or Sub instead",
-	}
 	ruleInlineJS = &rule{
 		"templ/no-inline-js",
 		"hgmx's base CSP blocks inline handlers and script bodies, and hx-on evaluates code",
@@ -158,7 +153,7 @@ var rules = []*rule{
 	ruleHgmxLatest, ruleHgmxTool, ruleHgmxSkills,
 	ruleJustfile, ruleInternal, ruleVendor, ruleRootGo, ruleCmd, ruleGoVersion, ruleTemplVersion,
 	ruleDirection, ruleStoreOnly, ruleLiveModels,
-	ruleAutoMigrate, ruleGlobal, ruleSlogContext, ruleExit, rulePrivateMux,
+	ruleAutoMigrate, ruleGlobal, ruleSlogContext, ruleExit,
 	ruleCSP, ruleInlineJS, ruleBoost, ruleIcons, ruleIconsSource, ruleIconsDrift, ruleIgnore,
 }
 

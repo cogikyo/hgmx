@@ -279,7 +279,7 @@ mux.Handle(scripts.Path, js)
 mux.Handle(webapp.Path, app)
 ```
 
-- **`server.Site{Version, CSP, Allow, InternalError, Telemetry, RPC}.Handler(mux)` owns composition.**
+- **`server.Site{Version, CSP, Allow, InternalError, Telemetry, RPC, Gate}.Handler(mux)` owns composition.**
   - Application routes run telemetry, recovery and `http.CrossOriginProtection` before the mux.
   - `/healthz` and the `/_v/` beacon bypass that application chain; the beacon mounts only when telemetry is enabled.
   - Supply non-nil `Telemetry`; use `telemetry.Disabled` to opt out of telemetry.
@@ -339,10 +339,31 @@ func main() {
 
 ### Private Sites
 
-A private site serves only its owners, and no config setting makes a site private.
+A private site serves only its owners: every route needs a signed-in owner unless the site exempts it.
 Its `auth.Host` uses `Mode: auth.Operator` with an `Allow` that admits only the owners; `auth.ParseEmails` prepares their addresses.
-Leave `Config.Google` unset so sign-in stays passkey-only; Operator mode has no sign-up.
-Wrap every route outside the public list in `a.Require`.
+Leave `Config.Google` and every `App.Google` unset so sign-in stays passkey-only; Operator mode has no sign-up.
+`a.Private()` panics on another mode, a nil `Allow` or any Google config.
+
+```go
+g := a.Private()
+g.Exempt("GET /assets/", assets)
+mux := http.NewServeMux()
+mux.HandleFunc("GET /{$}", home)
+handler := server.Site{Version: version, Telemetry: p, Gate: g.Wrap}.Handler(mux)
+```
+
+- **`g.Exempt` is the only way a route answers signed out.**
+  - The gate serves exempt routes and `a.Mount`'s routes from its own mux; do not call `a.Mount`.
+  - A request an exempt pattern matches never reaches `mux`.
+- **Every other request reaches `mux` through `a.Require(auth.Anyone, …)`.**
+- `/healthz` and the telemetry beacon stay public outside the gate.
+- **A wrapper around `server.Site.Handler` is outside the gate.**
+  - A path it serves itself is public, and `private.Test` does not cover it.
+- **Gated responses never enter shared caches.**
+  - `Require` sends `no-store` on refusals, session renewals and responses without `Cache-Control`.
+  - It drops `public`, `s-maxage` and `private="…"` from a handler's `Cache-Control`.
+  - It then adds `private` unless `no-store` remains.
+  - It drops `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control` and `Surrogate-Control`.
 
 **First sign-in:** run `cogictl auth link <site> <owner>` and scan the QR code it prints.
 The link opens an **Add a passkey** page; add the passkey within 10 minutes of signing in.
@@ -354,27 +375,12 @@ Then add a passkey as on first sign-in.
 
 **Test the gate with [`private.Test`](private/private.go):**
 
-- Register the site's routes on `server.NewMux()` and return the `*server.Mux` from the wiring `main` serves.
-- Mount each `Sub` at the paths its patterns name, without `http.StripPrefix`.
-  - The test fails when a `server.Mux` sees a rewritten path.
-- **Gate a private `Sub` at its mount.**
-  - A pass does not cover a route whose probes another gated route answers instead.
-- Pass `mux.ServeMux()` to `a.Mount` and `server.Site.Handler`.
+- Pass the handler `server.Site.Handler` returns, the gate, the host's origin and every exempt pattern.
+  - The test fails unless that list matches `g.Patterns()` exactly.
 - In a test, build auth with `auth.New(nil, nil, cfg)`; the probes need no database.
-- Pass the same wiring's handler and mux, the host's origin and the public patterns to `private.Test`.
-
-The test skips hgmx's `/auth/*`, `/healthz`, the telemetry beacon and routes added through `ServeMux()` or a raw `http.ServeMux`.
-It probes methodless patterns with GET, HEAD, POST, PUT, PATCH and DELETE only.
-A front gate that refuses the probe's address, such as an IP allowlist, hides the gates behind it; keep a site test for those routes.
-
-### Private: Mux
-
-**A site that calls `private.Test` registers routes on `server.NewMux()` and its subs, not `http.NewServeMux`.**
-The test probes only routes recorded on a `server.Mux`.
-The check also flags `http.StripPrefix` over a router or an opaque `http.Handler`, since a router behind it would see paths its patterns do not name.
-`StripPrefix` over a concrete leaf handler, such as an `http.HandlerFunc`, passes.
-For an opaque `http.Handler` that is a leaf, such as a proxy, add `//hgmx:ignore private/mux <reason>`.
-The check exempts test files.
+- **Each signed-out probe must reach this gate's sign-in check**, not an exemption or another gate.
+  - It must then answer a 303 to sign-in, a 401 or a 403.
+- Probes cover an unexempt path and near misses of each exemption.
 
 ### Serving an App API
 

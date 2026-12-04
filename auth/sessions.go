@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -87,48 +88,138 @@ func forget(w http.ResponseWriter) {
 	setCookie(w, sessionCookie, "", -time.Second)
 }
 
-type uncached struct {
+var cdnHeaders = [...]string{"CDN-Cache-Control", "Cloudflare-CDN-Cache-Control", "Surrogate-Control"}
+
+// unshared keeps a Require response out of shared caches.
+type unshared struct {
 	http.ResponseWriter
+	renewed bool
+	sealed  bool
 }
 
-func (w *uncached) mark() { w.Header().Set("Cache-Control", "no-store") }
+func (w *unshared) seal() {
+	if w.sealed {
+		return
+	}
+	w.apply()
+	w.sealed = true
+}
 
-func (w *uncached) WriteHeader(code int) {
-	w.mark()
+func (w *unshared) apply() {
+	h := w.Header()
+	for _, k := range cdnHeaders {
+		h.Del(k)
+	}
+	if w.renewed {
+		h.Set("Cache-Control", "no-store")
+		return
+	}
+	h.Set("Cache-Control", personal(h.Values("Cache-Control")))
+}
+
+func personal(values []string) string {
+	var kept []string
+	set, private := false, false
+	for _, v := range values {
+		for _, d := range directives(v) {
+			set = true
+			name, _, arg := strings.Cut(d, "=")
+			switch strings.ToLower(strings.TrimSpace(name)) {
+			case "public", "s-maxage":
+				continue
+			case "private":
+				if arg {
+					continue
+				}
+				private = true
+			case "no-store":
+				private = private || !arg
+			}
+			kept = append(kept, d)
+		}
+	}
+	switch {
+	case !set:
+		return "no-store"
+	case !private:
+		kept = slices.Insert(kept, 0, "private")
+	}
+	return strings.Join(kept, ", ")
+}
+
+// directives splits a Cache-Control value on commas outside quoted strings.
+// It drops empty entries and a trailing entry whose quote never closes.
+func directives(v string) []string {
+	var out []string
+	start, quoted, escaped := 0, false, false
+	add := func(d string) {
+		if d = strings.TrimSpace(d); d != "" {
+			out = append(out, d)
+		}
+	}
+	for i := range len(v) {
+		switch c := v[i]; {
+		case escaped:
+			escaped = false
+		case quoted && c == '\\':
+			escaped = true
+		case c == '"':
+			quoted = !quoted
+		case c == ',' && !quoted:
+			add(v[start:i])
+			start = i + 1
+		}
+	}
+	if !quoted {
+		add(v[start:])
+	}
+	return out
+}
+
+func (w *unshared) WriteHeader(code int) {
+	if code >= 200 || code == http.StatusSwitchingProtocols {
+		w.seal()
+	}
 	w.ResponseWriter.WriteHeader(code)
 }
 
-func (w *uncached) Write(b []byte) (int, error) {
-	w.mark()
+func (w *unshared) Write(b []byte) (int, error) {
+	w.seal()
 	return w.ResponseWriter.Write(b)
 }
 
-func (w *uncached) FlushError() error {
-	w.mark()
-	return http.NewResponseController(w.ResponseWriter).Flush()
+func (w *unshared) FlushError() error {
+	if !w.sealed {
+		w.apply()
+	}
+	err := http.NewResponseController(w.ResponseWriter).Flush()
+	if !errors.Is(err, http.ErrNotSupported) {
+		w.sealed = true
+	}
+	return err
 }
 
-func (w *uncached) Flush() { w.FlushError() }
+func (w *unshared) Flush() { w.FlushError() }
 
-func (w *uncached) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+func (w *unshared) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
-func (a *Auth) renew(w http.ResponseWriter, r *http.Request, s session) *uncached {
+func (a *Auth) renew(w http.ResponseWriter, r *http.Request, s session) bool {
 	life := a.lifetime.renewal()
 	now := time.Now()
 	due := now.Add(life - seenEvery)
 	k, err := r.Cookie(sessionCookie)
 	if !a.lifetime.Rolling || !s.expires.Before(due) || err != nil {
-		return nil
+		return false
 	}
 	res := a.db.WithContext(r.Context()).Exec("UPDATE auth_sessions SET expires = ? WHERE id = ? AND expires < ? AND ?", now.Add(life), s.id, due, a.lifetime.alive(now))
 	if res.Error != nil {
 		panic(res.Error)
 	}
 	if res.RowsAffected != 1 {
-		return nil
+		return false
 	}
 	remember(w, k.Value, life)
-	return &uncached{w}
+	return true
 }
 
 func (a *Auth) see(ctx context.Context, s session) (session, error) {

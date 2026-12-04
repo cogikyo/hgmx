@@ -120,8 +120,8 @@ func TestRenewal(t *testing.T) {
 	if !served(res) || res.Header.Get("Cache-Control") != "no-store" || renewed(res) != nil {
 		t.Errorf("next request: Cache-Control %q, cookie %v; want no-store and no cookie", res.Header.Get("Cache-Control"), renewed(res))
 	}
-	if res = gated(t, a, cookie, public); res.Header.Get("Cache-Control") != public {
-		t.Errorf("non-renewing request: handler Cache-Control became %q", res.Header.Get("Cache-Control"))
+	if res = gated(t, a, cookie, public); res.Header.Get("Cache-Control") != "private, max-age=31536000" {
+		t.Errorf("non-renewing request: handler Cache-Control became %q, want it kept as private", res.Header.Get("Cache-Control"))
 	}
 
 	aged(t, a, cookie, 89*day, 2*time.Hour)
@@ -154,7 +154,7 @@ func TestRenewal(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest("GET", "/", nil)
 	r.AddCookie(cookie)
-	if a.renew(w, r, s) != nil || w.Header().Get("Set-Cookie") != "" {
+	if a.renew(w, r, s) || w.Header().Get("Set-Cookie") != "" {
 		t.Error("renewal of a row deleted after lookup set a cookie")
 	}
 }

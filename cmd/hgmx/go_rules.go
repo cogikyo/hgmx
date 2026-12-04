@@ -108,13 +108,12 @@ func (a *audit) goRules() error {
 	}
 
 	mod := a.site.mod.Module.Mod.Path
-	privateSite := mod != hgmxPath && callsPrivateTest(pkgs)
 	site := map[string]sitePkg{}
 	for _, p := range pkgs {
 		if strings.HasSuffix(p.ID, ".test") {
 			continue
 		}
-		a.typeRules(p, privateSite)
+		a.typeRules(p)
 		if p.ID == p.PkgPath && (p.PkgPath == mod || strings.HasPrefix(p.PkgPath, mod+"/")) {
 			site[p.PkgPath] = a.classify(p)
 		}
@@ -238,40 +237,7 @@ func storeChain(p sitePkg, site map[string]sitePkg, seen map[string]bool) []stri
 	return nil
 }
 
-func callsPrivateTest(pkgs []*packages.Package) bool {
-	for _, p := range pkgs {
-		if strings.HasSuffix(p.ID, ".test") {
-			continue
-		}
-		for _, f := range p.Syntax {
-			if generated(p, f) {
-				continue
-			}
-			found := false
-			ast.Inspect(f, func(n ast.Node) bool {
-				if found {
-					return false
-				}
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func)
-				if ok && fn.Pkg() != nil && fn.Pkg().Path() == hgmxPath+"/private" && fn.Name() == "Test" {
-					found = true
-					return false
-				}
-				return true
-			})
-			if found {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func (a *audit) typeRules(p *packages.Package, privateSite bool) {
+func (a *audit) typeRules(p *packages.Package) {
 	report := func(pos token.Pos, r *rule, msg, fix string) {
 		a.goReport(p.Fset.Position(pos), r, msg, fix)
 	}
@@ -280,7 +246,6 @@ func (a *audit) typeRules(p *packages.Package, privateSite bool) {
 			continue
 		}
 		test := strings.HasSuffix(p.Fset.File(f.Pos()).Name(), "_test.go")
-		privateMux := privateSite && !test
 		for _, decl := range f.Decls {
 			switch d := decl.(type) {
 			case *ast.GenDecl:
@@ -295,22 +260,6 @@ func (a *audit) typeRules(p *packages.Package, privateSite bool) {
 							report(name.Pos(), ruleGlobal, fmt.Sprintf("package-level %s holds a %s", name.Name, types.TypeString(obj.Type(), (*types.Package).Name)), "")
 						}
 					}
-					if privateMux {
-						for _, val := range vs.Values {
-							ast.Inspect(val, func(n ast.Node) bool {
-								call, ok := n.(*ast.CallExpr)
-								if !ok {
-									return true
-								}
-								if fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func); ok {
-									if r, msg := privateMuxCall(p, call, fn, types.ExprString(call.Fun)); r != nil {
-										report(call.Pos(), r, msg, "")
-									}
-								}
-								return true
-							})
-						}
-					}
 				}
 			case *ast.FuncDecl:
 				if d.Body == nil {
@@ -320,7 +269,7 @@ func (a *audit) typeRules(p *packages.Package, privateSite bool) {
 				ast.Inspect(d.Body, func(n ast.Node) bool {
 					switch n := n.(type) {
 					case *ast.CallExpr:
-						if r, msg, fix := callRule(p, n, exitOK, privateMux); r != nil {
+						if r, msg, fix := callRule(p, n, exitOK); r != nil {
 							report(n.Pos(), r, msg, fix)
 						}
 					case *ast.AssignStmt:
@@ -354,47 +303,7 @@ func (a *audit) typeRules(p *packages.Package, privateSite bool) {
 	}
 }
 
-func privateMuxCall(p *packages.Package, call *ast.CallExpr, fn *types.Func, callee string) (*rule, string) {
-	if fn.Pkg() == nil || fn.Pkg().Path() != "net/http" {
-		return nil, ""
-	}
-	switch fn.Name() {
-	case "NewServeMux":
-		return rulePrivateMux, callee + " bypasses private.Test; use server.NewMux or Sub instead"
-	case "StripPrefix":
-		if stripPrefixRouter(stripPrefixHandlerType(p.TypesInfo, call)) {
-			return rulePrivateMux, callee + " shifts paths under private.Test; use server.NewMux or Sub instead"
-		}
-	}
-	return nil, ""
-}
-
-func stripPrefixHandlerType(info *types.Info, call *ast.CallExpr) types.Type {
-	switch len(call.Args) {
-	case 0:
-		return nil
-	case 1:
-		if tup, ok := info.TypeOf(call.Args[0]).(*types.Tuple); ok && tup.Len() >= 2 {
-			return tup.At(1).Type()
-		}
-		return nil
-	default:
-		return info.TypeOf(call.Args[1])
-	}
-}
-
-func stripPrefixRouter(t types.Type) bool {
-	if t == nil || types.IsInterface(t) {
-		return true
-	}
-	ptr, ok := types.Unalias(t).(*types.Pointer)
-	if !ok {
-		return false
-	}
-	return isNamed(ptr.Elem(), "net/http", "ServeMux") || isNamed(ptr.Elem(), hgmxPath+"/server", "Mux")
-}
-
-func callRule(p *packages.Package, call *ast.CallExpr, exitOK, privateMux bool) (r *rule, msg, fix string) {
+func callRule(p *packages.Package, call *ast.CallExpr, exitOK bool) (r *rule, msg, fix string) {
 	fn, ok := typeutil.Callee(p.TypesInfo, call).(*types.Func)
 	if !ok || fn.Pkg() == nil {
 		return nil, "", ""
@@ -406,11 +315,6 @@ func callRule(p *packages.Package, call *ast.CallExpr, exitOK, privateMux bool) 
 			return ruleAutoMigrate, "AutoMigrate changes the schema outside migrate.Run", ""
 		}
 	case "net/http":
-		if privateMux {
-			if r, msg := privateMuxCall(p, call, fn, callee); r != nil {
-				return r, msg, ""
-			}
-		}
 		if recv := fn.Signature().Recv(); (name == "Set" || name == "Add") && recv != nil && isNamed(recv.Type(), "net/http", "Header") && cspLiteral(p, call.Args[0], call.Args[1]) {
 			return ruleCSP, callee + " sets Content-Security-Policy", ""
 		}

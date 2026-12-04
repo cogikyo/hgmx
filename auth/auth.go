@@ -1,6 +1,7 @@
 // Package auth provides passwordless accounts and origin-bound sessions.
 // Use one Auth for all hosts that share a database.
 // [Host.Allow] gates each host; [Auth.Require] adds route-level checks.
+// [Auth.Private] gates every route of a site only its owners use.
 //
 // # Site wiring
 //
@@ -428,21 +429,30 @@ type cached struct {
 
 // Require serves handler to signed-in users that allow accepts; others sign in or get 403.
 // Pass Anyone to add no route-level restriction; Host.Allow still applies.
-// Responses default to Cache-Control: no-store, and a handler's own Cache-Control wins.
-// A response that renews the session cookie under [Sessions.Rolling] always sends no-store.
+// Responses stay out of shared caches.
+// Require drops CDN-Cache-Control, Cloudflare-CDN-Cache-Control and Surrogate-Control.
+// Refusals, [Sessions.Rolling] renewals and responses without a handler Cache-Control send no-store.
+// Otherwise Require drops public, s-maxage and private="…" from the handler's Cache-Control.
+// It adds private unless no-store remains.
+// Require copies the r.Pattern that handler sets back to the caller's request for telemetry.
 func (a *Auth) Require(allow func(*http.Request, User) bool, handler http.Handler) http.Handler {
 	if allow == nil {
 		panic("auth: Require needs an allow check; use auth.Anyone for any signed-in user")
 	}
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
+	return http.HandlerFunc(func(rw http.ResponseWriter, outer *http.Request) {
+		w := &unshared{ResponseWriter: rw}
+		defer w.seal()
+		r := outer
+		defer func() { outer.Pattern = r.Pattern }()
 		h, ok := a.host(r)
 		if !ok {
+			w.Header().Set("Cache-Control", "no-store")
 			misdirected(w)
 			return
 		}
 		s, ok := a.session(r, h)
 		if !ok {
+			w.Header().Set("Cache-Control", "no-store")
 			http.Redirect(w, r, signinPath+"?"+url.Values{"next": {r.URL.RequestURI()}}.Encode(), http.StatusSeeOther)
 			return
 		}
@@ -454,10 +464,7 @@ func (a *Auth) Require(allow func(*http.Request, User) bool, handler http.Handle
 		if t := a.touch(r, s); t.seen != s.seen {
 			r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, cached{h, t}))
 		}
-		if u := a.renew(w, r, s); u != nil {
-			defer u.mark()
-			w = u
-		}
+		w.renewed = a.renew(w, r, s)
 		handler.ServeHTTP(w, r)
 	})
 }

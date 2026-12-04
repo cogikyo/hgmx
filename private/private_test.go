@@ -6,9 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/a-h/templ"
@@ -20,22 +18,26 @@ import (
 
 const testOrigin = "http://lab.localhost:8080"
 
-func operatorAuth(t *testing.T) *auth.Auth {
+func operatorAuth(t *testing.T, origins ...string) *auth.Auth {
 	t.Helper()
 	var a *auth.Auth
-	var err error
-	a, err = auth.New(nil, nil, auth.Config{
-		Name: "probe",
-		Key:  []byte(strings.Repeat("k", 32)),
-		Hosts: []auth.Host{{
-			Origin: testOrigin,
+	var hosts []auth.Host
+	for _, o := range append([]string{testOrigin}, origins...) {
+		hosts = append(hosts, auth.Host{
+			Origin: o,
 			Mode:   auth.Operator,
 			Allow:  func(auth.User) bool { return true },
 			Layout: func(r *http.Request, title string, body templ.Component) templ.Component {
 				_, _ = a.User(r)
 				return body
 			},
-		}},
+		})
+	}
+	var err error
+	a, err = auth.New(nil, nil, auth.Config{
+		Name:  "probe",
+		Key:   []byte(strings.Repeat("k", 32)),
+		Hosts: hosts,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -43,48 +45,45 @@ func operatorAuth(t *testing.T) *auth.Auth {
 	return a
 }
 
-func wrap(mux *server.Mux) http.Handler {
+func handler(mux *http.ServeMux, gate func(http.Handler) http.Handler, log slog.Handler) http.Handler {
 	return server.Site{
 		Version:   "test",
-		Telemetry: telemetry.Disabled(slog.DiscardHandler),
-	}.Handler(mux.ServeMux())
+		Telemetry: telemetry.Disabled(log),
+		Gate:      gate,
+	}.Handler(mux)
 }
 
 func open(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("secret"))
 }
 
-func redirectGate(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/auth/signin?next="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
-	})
+// gatedSite is a site wired the way a private site's main wires it.
+func gatedSite(t *testing.T, exempt ...string) (Site, *http.ServeMux) {
+	t.Helper()
+	g := operatorAuth(t).Private()
+	for _, p := range exempt {
+		g.Exempt(p, http.HandlerFunc(open))
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", open)
+	mux.HandleFunc("GET /pages/{id}/links", open)
+	mux.HandleFunc("/julie/", open)
+	return Site{
+		Handler: handler(mux, g.Wrap, slog.DiscardHandler),
+		Gate:    g,
+		Origin:  testOrigin,
+		Exempt:  exempt,
+	}, mux
 }
 
-func authSite(t *testing.T, origin string) Site {
-	t.Helper()
-	a := operatorAuth(t)
-	app := http.NewServeMux()
-	app.HandleFunc("GET /{$}", open)
-
-	mux := server.NewMux()
-	mux.HandleFunc("GET /assets/", open)
-	mux.HandleFunc("GET /favicon.ico", open)
-	mux.Handle("/julie/", a.Require(auth.Anyone, http.HandlerFunc(open)))
-	mux.Handle("GET /pages/{id}/links", a.Require(auth.Anyone, http.HandlerFunc(open)))
-	mux.Handle("GET /files/{rest...}", a.Require(auth.Anyone, http.HandlerFunc(open)))
-	mux.Handle("GET /home/{$}", a.Require(auth.Anyone, http.HandlerFunc(open)))
-
-	site := mux.Sub()
-	a.Mount(site.ServeMux())
-	site.Handle("/", a.Require(auth.Anyone, app))
-	mux.Handle("/", site)
-
-	return Site{
-		Handler: wrap(mux),
-		Mux:     mux,
-		Origin:  origin,
-		Public:  []string{"GET /assets/", "GET /favicon.ico"},
-	}
+// after serves s.Handler first, so the tested gate runs, then answers with bad.
+func after(s Site, bad http.HandlerFunc) Site {
+	gated := s.Handler
+	s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gated.ServeHTTP(httptest.NewRecorder(), r)
+		bad(w, r)
+	})
+	return s
 }
 
 func TestCheck(t *testing.T) {
@@ -94,367 +93,318 @@ func TestCheck(t *testing.T) {
 		want  []string
 	}{
 		{
-			name:  "real auth operator with Require passes",
-			build: func(t *testing.T) Site { return authSite(t, testOrigin) },
+			name: "gated site passes",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "GET /assets/", "GET /favicon.ico", "POST /hook/{id}", "/api/", "GET /{$}")
+				return s
+			},
 		},
 		{
-			name: "ungated root route fails",
+			name: "route on the app mux stays refused",
 			build: func(t *testing.T) Site {
-				s := authSite(t, testOrigin)
-				s.Mux.HandleFunc("GET /leak", open)
+				s, mux := gatedSite(t, "GET /assets/")
+				mux.HandleFunc("/"+probe, open)
+				return s
+			},
+		},
+		{
+			name: "overlapping exemptions pass",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "GET /assets/", "GET /assets/logo.png", "GET /assets/v2/", "GET /api/", "POST /api/hook")
+				return s
+			},
+		},
+		{
+			name: "Exempt listing a pattern the gate lacks fails",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "GET /assets/")
+				s.Exempt = append(s.Exempt, "GET /gone")
+				return s
+			},
+			want: []string{`exempt "GET /gone": not passed to Gate.Exempt`},
+		},
+		{
+			name: "gate exemption missing from Exempt fails",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "GET /assets/", "GET /share")
+				s.Exempt = s.Exempt[:1]
+				return s
+			},
+			want: []string{`Gate.Exempt "GET /share": not listed in Site.Exempt`},
+		},
+		{
+			name: "catch-all exemption fails",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "/")
 				return s
 			},
 			want: []string{
-				"GET /leak: GET /leak answered 200 OK signed out",
-				"GET /leak: HEAD /leak answered 200 OK signed out",
+				"unexempt path: GET /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path: HEAD /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path: POST /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path: PUT /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path: PATCH /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path: DELETE /hgmx-private matched an exemption (answered 200 OK)",
+				`exempt "/" near miss: GET /hgmx-private/hgmx-private matched an exemption (answered 200 OK)`,
 			},
 		},
 		{
-			name: "ungated sub route beside gate fails",
+			name: "wildcard exemption over a whole prefix fails",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				site := mux.Sub()
-				site.HandleFunc("GET /share", open)
-				site.Handle("/", redirectGate(http.HandlerFunc(open)))
-				mux.Handle("/", site)
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /share: GET /share answered 200 OK signed out",
-				"GET /share: HEAD /share answered 200 OK signed out",
-			},
-		},
-		{
-			name: "ungated sub route listed in Public passes",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				site := mux.Sub()
-				site.HandleFunc("GET /share", open)
-				site.Handle("/", redirectGate(http.HandlerFunc(open)))
-				mux.Handle("/", site)
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin, Public: []string{"GET /share"}}
-			},
-		},
-		{
-			name: "404 fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /missing/{id}", http.NotFound)
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /missing/{id}: GET /missing/hgmx-private answered 404 Not Found signed out",
-				"GET /missing/{id}: HEAD /missing/hgmx-private answered 404 Not Found signed out",
-			},
-		},
-		{
-			name: "204 with HX-Redirect fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /htmx", func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("HX-Redirect", "/auth/signin")
-					w.WriteHeader(http.StatusNoContent)
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /htmx: GET /htmx answered 204 No Content signed out",
-				"GET /htmx: HEAD /htmx answered 204 No Content signed out",
-			},
-		},
-		{
-			name: "401 and 403 pass",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /api/unauth", func(w http.ResponseWriter, r *http.Request) {
-					w.WriteHeader(http.StatusUnauthorized)
-				})
-				mux.HandleFunc("POST /api/forbid", func(w http.ResponseWriter, r *http.Request) {
-					w.WriteHeader(http.StatusForbidden)
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-		},
-		{
-			name: "303 with external host fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /evil", func(w http.ResponseWriter, r *http.Request) {
-					http.Redirect(w, r, "https://evil.example/auth/signin", http.StatusSeeOther)
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				`GET /evil: GET /evil answered 303 to "https://evil.example/auth/signin" signed out`,
-				`GET /evil: HEAD /evil answered 303 to "https://evil.example/auth/signin" signed out`,
-			},
-		},
-		{
-			name: "methodless route gated on GET but open on POST fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("/hook/{id}", func(w http.ResponseWriter, r *http.Request) {
-					if r.Method != http.MethodPost {
-						redirectGate(nil).ServeHTTP(w, r)
-						return
-					}
-					open(w, r)
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{"/hook/{id}: POST /hook/hgmx-private answered 200 OK signed out"},
-		},
-		{
-			name: "stale Public entry fails",
-			build: func(t *testing.T) Site {
-				s := authSite(t, testOrigin)
-				s.Public = append(s.Public, "GET /gone")
+				s, _ := gatedSite(t, "GET /files/", "GET /{name}/")
 				return s
 			},
-			want: []string{`public "GET /gone": not registered`},
+			want: []string{
+				"unexempt path: GET /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+				"unexempt path: HEAD /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+				`exempt "GET /{name}/" near miss: GET /hgmx-private/hgmx-private matched an exemption (answered 200 OK)`,
+			},
 		},
 		{
-			name: "wrong Origin host fails with 421",
+			name: "host-qualified exemption on another host fails",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "other.localhost/")
+				return s
+			},
+			want: []string{
+				"unexempt path on other.localhost: GET /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path on other.localhost: HEAD /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path on other.localhost: POST /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path on other.localhost: PUT /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path on other.localhost: PATCH /hgmx-private matched an exemption (answered 200 OK)",
+				"unexempt path on other.localhost: DELETE /hgmx-private matched an exemption (answered 200 OK)",
+				`exempt "other.localhost/" near miss: GET /hgmx-private/hgmx-private matched an exemption (answered 200 OK)`,
+			},
+		},
+		{
+			name: "overlapping broad exemptions on another host fail",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "other.localhost/", "other.localhost/{name}/")
+				return s
+			},
+			want: []string{
+				"unexempt path on other.localhost: GET /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+				"unexempt path on other.localhost: HEAD /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+				"unexempt path on other.localhost: POST /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+				"unexempt path on other.localhost: PUT /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+				"unexempt path on other.localhost: PATCH /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+				"unexempt path on other.localhost: DELETE /hgmx-private matched an exemption (answered 307 Temporary Redirect)",
+			},
+		},
+		{
+			name: "host-qualified exemption on the Origin host keeps its port",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "GET lab.localhost/assets/")
+				return s
+			},
+		},
+		{
+			name: "narrow exemption on a second host passes",
+			build: func(t *testing.T) Site {
+				g := operatorAuth(t, "http://other.localhost:8080").Private()
+				g.Exempt("GET other.localhost/assets/", http.HandlerFunc(open))
+				return Site{
+					Handler: handler(http.NewServeMux(), g.Wrap, slog.DiscardHandler),
+					Gate:    g,
+					Origin:  testOrigin,
+					Exempt:  []string{"GET other.localhost/assets/"},
+				}
+			},
+		},
+		{
+			name: "exemptions on two methods probe a third",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t, "GET /doc", "POST /doc")
+				return s
+			},
+		},
+		{
+			name: "handler without the gate fails",
+			build: func(t *testing.T) Site {
+				s, mux := gatedSite(t, "GET /assets/")
+				s.Handler = handler(mux, nil, slog.DiscardHandler)
+				return s
+			},
+			want: []string{
+				"unexempt path: GET /hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: HEAD /hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: POST /hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PUT /hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PATCH /hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: DELETE /hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate",
+				`exempt "GET /assets/" method mismatch: POST /assets/hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate`,
+				`exempt "GET /assets/" near miss: GET /assets-hgmx-private/hgmx-private bypassed the tested gate (answered 404 Not Found): server.Site.Gate is unset or wraps another gate`,
+			},
+		},
+		{
+			name: "unwired gate behind a leftover Mount and catch-all Require fails",
 			build: func(t *testing.T) Site {
 				a := operatorAuth(t)
-				mux := server.NewMux()
-				mux.Handle("GET /only", a.Require(auth.Anyone, http.HandlerFunc(open)))
-				return Site{Handler: wrap(mux), Mux: mux, Origin: "http://other.localhost:8080"}
-			},
-			want: []string{
-				"GET /only: GET /only answered 421 Misdirected Request signed out",
-				"GET /only: HEAD /only answered 421 Misdirected Request signed out",
-			},
-		},
-		{
-			name: "unparseable Origin fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.Handle("GET /only", redirectGate(nil))
-				return Site{Handler: wrap(mux), Mux: mux, Origin: "://bad"}
-			},
-			want: []string{`invalid origin "://bad"`},
-		},
-		{
-			name: "empty mux fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{"no routes recorded"},
-		},
-		{
-			name: "literal sibling shadowing wildcard probe fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.Handle("GET /a/{id}", redirectGate(nil))
-				mux.Handle("GET /a/hgmx-private", redirectGate(nil))
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /a/{id}: GET /a/hgmx-private: probe does not match",
-				"GET /a/{id}: HEAD /a/hgmx-private: probe does not match",
-			},
-		},
-		{
-			name: "unrelated all-403 handler fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
+				g := a.Private()
+				mux := http.NewServeMux()
+				a.Mount(mux)
+				mux.Handle("/", a.Require(auth.Anyone, http.HandlerFunc(open)))
 				mux.HandleFunc("GET /secret", open)
-				deny := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					w.WriteHeader(http.StatusForbidden)
-				})
-				return Site{Handler: deny, Mux: mux, Origin: testOrigin}
-			},
-			want: []string{"Handler does not serve Mux"},
-		},
-		{
-			name: "prefixed sub under http.StripPrefix fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				deny := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-					w.WriteHeader(http.StatusForbidden)
-				})
-				sub := mux.Sub()
-				sub.HandleFunc("GET /document", open)
-				sub.Handle("/", deny)
-				mux.Handle("/nested/", http.StripPrefix("/nested", sub))
-				mux.Handle("/", deny)
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
+				return Site{Handler: handler(mux, nil, slog.DiscardHandler), Gate: g, Origin: testOrigin}
 			},
 			want: []string{
-				"/nested/: GET /nested/hgmx-private: route dispatched with rewritten path",
-				"/nested/: HEAD /nested/hgmx-private: route dispatched with rewritten path",
-				"/nested/: POST /nested/hgmx-private: route dispatched with rewritten path",
-				"/nested/: PUT /nested/hgmx-private: route dispatched with rewritten path",
-				"/nested/: PATCH /nested/hgmx-private: route dispatched with rewritten path",
-				"/nested/: DELETE /nested/hgmx-private: route dispatched with rewritten path",
-				"/nested/: GET /nested/: route dispatched with rewritten path",
-				"/nested/: HEAD /nested/: route dispatched with rewritten path",
-				"/nested/: POST /nested/: route dispatched with rewritten path",
-				"/nested/: PUT /nested/: route dispatched with rewritten path",
-				"/nested/: PATCH /nested/: route dispatched with rewritten path",
-				"/nested/: DELETE /nested/: route dispatched with rewritten path",
+				"unexempt path: GET /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: HEAD /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: POST /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PUT /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PATCH /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: DELETE /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
 			},
 		},
 		{
-			name: "HEAD open on GET pattern fails",
+			name: "handler wired to another gate fails",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /doc", func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodHead {
-						open(w, r)
+				a := operatorAuth(t)
+				wired := a.Private()
+				wired.Exempt("GET /backdoor", http.HandlerFunc(open))
+				return Site{Handler: handler(http.NewServeMux(), wired.Wrap, slog.DiscardHandler), Gate: a.Private(), Origin: testOrigin}
+			},
+			want: []string{
+				"unexempt path: GET /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: HEAD /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: POST /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PUT /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PATCH /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: DELETE /hgmx-private bypassed the tested gate (answered 303 See Other): server.Site.Gate is unset or wraps another gate",
+			},
+		},
+		{
+			name: "front 403 without the gate fails",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t)
+				s.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) })
+				return s
+			},
+			want: []string{
+				"unexempt path: GET /hgmx-private bypassed the tested gate (answered 403 Forbidden): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: HEAD /hgmx-private bypassed the tested gate (answered 403 Forbidden): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: POST /hgmx-private bypassed the tested gate (answered 403 Forbidden): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PUT /hgmx-private bypassed the tested gate (answered 403 Forbidden): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: PATCH /hgmx-private bypassed the tested gate (answered 403 Forbidden): server.Site.Gate is unset or wraps another gate",
+				"unexempt path: DELETE /hgmx-private bypassed the tested gate (answered 403 Forbidden): server.Site.Gate is unset or wraps another gate",
+			},
+		},
+		{
+			name: "401 and 403 after the gate pass",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t)
+				return after(s, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						w.WriteHeader(http.StatusForbidden)
 						return
 					}
-					redirectGate(nil).ServeHTTP(w, r)
+					w.WriteHeader(http.StatusUnauthorized)
 				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
 			},
-			want: []string{"GET /doc: HEAD /doc answered 200 OK signed out"},
 		},
 		{
-			name: "PUT and DELETE open on methodless pattern fail",
+			name: "bad redirects after the gate fail",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("/item/{id}", func(w http.ResponseWriter, r *http.Request) {
-					if r.Method == http.MethodPut || r.Method == http.MethodDelete {
-						open(w, r)
-						return
+				s, _ := gatedSite(t)
+				return after(s, func(w http.ResponseWriter, r *http.Request) {
+					switch r.Method {
+					case http.MethodGet, http.MethodHead:
+						http.Redirect(w, r, "https://evil.example/auth/signin", http.StatusSeeOther)
+					case http.MethodPost:
+						w.Header().Add("Location", "/auth/signin")
+						w.Header().Add("Location", "https://evil.example")
+						w.WriteHeader(http.StatusSeeOther)
+					case http.MethodPut:
+						http.Redirect(w, r, "/auth/signin", http.StatusSeeOther)
+						fmt.Fprint(w, "private content")
+					case http.MethodPatch:
+						w.Header().Set("Location", "/auth%2Fsignin")
+						w.WriteHeader(http.StatusSeeOther)
+					default:
+						w.Header().Set("HX-Redirect", "/auth/signin")
+						w.WriteHeader(http.StatusNoContent)
 					}
-					redirectGate(nil).ServeHTTP(w, r)
 				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
 			},
 			want: []string{
-				"/item/{id}: PUT /item/hgmx-private answered 200 OK signed out",
-				"/item/{id}: DELETE /item/hgmx-private answered 200 OK signed out",
-			},
-		},
-		{
-			name: "open bare trailing-slash subtree root fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /tree/", func(w http.ResponseWriter, r *http.Request) {
-					if r.URL.Path == "/tree/" {
-						open(w, r)
-						return
-					}
-					redirectGate(nil).ServeHTTP(w, r)
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /tree/: GET /tree/ answered 200 OK signed out",
-				"GET /tree/: HEAD /tree/ answered 200 OK signed out",
-			},
-		},
-		{
-			name: "open bare multi-segment subtree root fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /files/{rest...}", func(w http.ResponseWriter, r *http.Request) {
-					if r.URL.Path == "/files/" {
-						open(w, r)
-						return
-					}
-					redirectGate(nil).ServeHTTP(w, r)
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /files/{rest...}: GET /files/ answered 200 OK signed out",
-				"GET /files/{rest...}: HEAD /files/ answered 200 OK signed out",
-			},
-		},
-		{
-			name: "303 with private body fails",
-			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /leak303", func(w http.ResponseWriter, r *http.Request) {
-					http.Redirect(w, r, "/auth/signin", http.StatusSeeOther)
-					fmt.Fprint(w, "private content")
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /leak303: GET /leak303 answered 303 with unexpected body signed out",
-				"GET /leak303: HEAD /leak303 answered 303 with unexpected body signed out",
+				`unexempt path: GET /hgmx-private answered 303 to "https://evil.example/auth/signin" signed out`,
+				`unexempt path: HEAD /hgmx-private answered 303 to "https://evil.example/auth/signin" signed out`,
+				"unexempt path: POST /hgmx-private answered 303 with 2 Location headers signed out",
+				"unexempt path: PUT /hgmx-private answered 303 with unexpected body signed out",
+				`unexempt path: PATCH /hgmx-private answered 303 to "/auth%2Fsignin" signed out`,
+				"unexempt path: DELETE /hgmx-private answered 204 No Content signed out",
 			},
 		},
 		{
 			name: "late Location header edit fails",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /late", func(w http.ResponseWriter, r *http.Request) {
+				s, _ := gatedSite(t)
+				return after(s, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
 					w.Header().Set("Location", "/wrong")
 					w.WriteHeader(http.StatusSeeOther)
 					w.Header().Set("Location", "/auth/signin")
 				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
 			},
-			want: []string{
-				`GET /late: GET /late answered 303 to "/wrong" signed out`,
-				`GET /late: HEAD /late answered 303 to "/wrong" signed out`,
-			},
+			want: []string{`unexempt path: GET /hgmx-private answered 303 to "/wrong" signed out`},
 		},
 		{
-			name: "encoded slash in Location fails",
+			name: "protocol-relative Location fails",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /enc", func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Set("Location", "/auth%2Fsignin")
+				s, _ := gatedSite(t)
+				return after(s, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method != http.MethodGet {
+						w.WriteHeader(http.StatusUnauthorized)
+						return
+					}
+					w.Header().Set("Location", "//evil.example/auth/signin")
 					w.WriteHeader(http.StatusSeeOther)
 				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
+			},
+			want: []string{`unexempt path: GET /hgmx-private answered 303 to "//evil.example/auth/signin" signed out`},
+		},
+		{
+			name: "wrong Origin host fails with 421",
+			build: func(t *testing.T) Site {
+				s, _ := gatedSite(t)
+				s.Origin = "http://other.localhost:8080"
+				return s
 			},
 			want: []string{
-				`GET /enc: GET /enc answered 303 to "/auth%2Fsignin" signed out`,
-				`GET /enc: HEAD /enc answered 303 to "/auth%2Fsignin" signed out`,
+				"unexempt path: GET /hgmx-private answered 421 Misdirected Request signed out",
+				"unexempt path: HEAD /hgmx-private answered 421 Misdirected Request signed out",
+				"unexempt path: POST /hgmx-private answered 421 Misdirected Request signed out",
+				"unexempt path: PUT /hgmx-private answered 421 Misdirected Request signed out",
+				"unexempt path: PATCH /hgmx-private answered 421 Misdirected Request signed out",
+				"unexempt path: DELETE /hgmx-private answered 421 Misdirected Request signed out",
 			},
 		},
 		{
-			name: "multiple Location headers fail",
+			name: "unparseable Origin fails",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /multi-loc", func(w http.ResponseWriter, r *http.Request) {
-					w.Header().Add("Location", "/auth/signin")
-					w.Header().Add("Location", "https://evil.example")
-					w.WriteHeader(http.StatusSeeOther)
-				})
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
+				s, _ := gatedSite(t)
+				s.Origin = "://bad"
+				return s
 			},
-			want: []string{
-				"GET /multi-loc: GET /multi-loc answered 303 with 2 Location headers signed out",
-				"GET /multi-loc: HEAD /multi-loc answered 303 with 2 Location headers signed out",
-			},
+			want: []string{`invalid origin "://bad"`},
 		},
 		{
-			name: "ambiguous Public entry fails",
+			name: "nil gate fails",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				sub := mux.Sub()
-				sub.HandleFunc("GET /share", open)
-				sub.Handle("/", redirectGate(nil))
-				mux.HandleFunc("GET /share", open)
-				mux.Handle("/", sub)
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin, Public: []string{"GET /share"}}
+				s, _ := gatedSite(t)
+				s.Gate = nil
+				return s
 			},
-			want: []string{`public "GET /share": matches 2 routes`},
+			want: []string{"gate is nil"},
 		},
 		{
-			name: "literal percent and question mark patterns probe without panic",
+			name: "literal percent and question mark exemptions probe without panic",
 			build: func(t *testing.T) Site {
-				mux := server.NewMux()
-				mux.HandleFunc("GET /100%done", open)
-				mux.HandleFunc("GET /ask?why", open)
-				mux.Handle("GET /ok%2F100%safe", redirectGate(nil))
-				return Site{Handler: wrap(mux), Mux: mux, Origin: testOrigin}
-			},
-			want: []string{
-				"GET /100%done: GET /100%25done answered 200 OK signed out",
-				"GET /100%done: HEAD /100%25done answered 200 OK signed out",
-				"GET /ask?why: GET /ask%3Fwhy answered 200 OK signed out",
-				"GET /ask?why: HEAD /ask%3Fwhy answered 200 OK signed out",
+				s, _ := gatedSite(t, "GET /100%done", "GET /ask?why")
+				return s
 			},
 		},
 	}
@@ -466,7 +416,7 @@ func TestCheck(t *testing.T) {
 				t.Fatalf("got %d failures %q, want %d %q", len(got), got, len(tc.want), tc.want)
 			}
 			for i := range tc.want {
-				if !strings.Contains(got[i], tc.want[i]) {
+				if got[i] != tc.want[i] {
 					t.Errorf("failure[%d] = %q, want %q", i, got[i], tc.want[i])
 				}
 			}
@@ -475,14 +425,11 @@ func TestCheck(t *testing.T) {
 }
 
 func TestNilDBSigninAndHelper(t *testing.T) {
-	s := authSite(t, testOrigin)
+	s, mux := gatedSite(t, "GET /assets/")
 	Test(t, s)
 
 	var log bytes.Buffer
-	h := server.Site{
-		Version:   "test",
-		Telemetry: telemetry.Disabled(slog.NewTextHandler(&log, nil)),
-	}.Handler(s.Mux.ServeMux())
+	h := handler(mux, s.Gate.Wrap, slog.NewTextHandler(&log, nil))
 	r := httptest.NewRequest(http.MethodGet, "/auth/signin", nil)
 	r.Host = "lab.localhost:8080"
 	w := httptest.NewRecorder()
@@ -491,29 +438,6 @@ func TestNilDBSigninAndHelper(t *testing.T) {
 		t.Fatalf("GET /auth/signin signed out with nil db = %d, want 200", w.Code)
 	}
 	if !strings.Contains(log.String(), `pattern="GET /auth/signin"`) {
-		t.Errorf("access log %q missing sub-mux pattern", log.String())
-	}
-}
-
-func TestMuxConcurrentRoutes(t *testing.T) {
-	mux := server.NewMux()
-	var wg sync.WaitGroup
-	for i := range 8 {
-		sub := mux.Sub()
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			sub.Handle(fmt.Sprintf("GET /r/%d", i), redirectGate(nil))
-			_ = mux.Routes()
-		}()
-	}
-	wg.Wait()
-	snap := mux.Routes()
-	if len(snap) != 8 {
-		t.Fatalf("Routes() = %d, want 8", len(snap))
-	}
-	snap[0].Pattern = "mutated"
-	if mux.Routes()[0].Pattern == "mutated" {
-		t.Fatal("Routes() aliased internal slice")
+		t.Errorf("access log %q missing the gate's exempt pattern", log.String())
 	}
 }

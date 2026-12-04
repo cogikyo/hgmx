@@ -1,9 +1,12 @@
-// Package private tests that a site gates every route outside its public list.
+// Package private tests that a private site's gate refuses signed-out requests outside its exemptions.
 package private
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,16 +14,17 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/cogikyo/hgmx/auth"
+	"github.com/cogikyo/hgmx/internal/gateprobe"
 	"github.com/cogikyo/hgmx/internal/webhost"
-	"github.com/cogikyo/hgmx/server"
 )
 
 // Site is a wired site under test by [Test].
 type Site struct {
-	Handler http.Handler
-	Mux     *server.Mux // The Mux that Handler serves.
-	Origin  string      // An auth Host.Origin; probes use its host.
-	Public  []string    // Exact registered patterns allowed signed out.
+	Handler http.Handler // From server.Site.Handler with Site.Gate set to Gate.Wrap.
+	Gate    *auth.Gate
+	Origin  string   // An auth Host.Origin; probes use its host.
+	Exempt  []string // Every pattern passed to Gate.Exempt.
 }
 
 const (
@@ -28,22 +32,16 @@ const (
 	signinPath = "/auth/signin"
 )
 
-// Test fails t if a recorded route outside s.Public is open signed out.
-// GET routes also probe HEAD.
-// Methodless routes probe only GET, HEAD, POST, PUT, PATCH and DELETE.
-// Trailing-slash and {name...} routes probe both their root and a child.
-// Only a 401, a 403 or a host-less 303 to /auth/signin counts as gated.
+var methods = []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete}
+
+// Test fails t unless s.Exempt lists exactly s.Gate's exemptions.
+// It also fails t unless every signed-out probe reaches s.Gate's sign-in check and is refused.
+// It probes a path no exemption names with GET, HEAD, POST, PUT, PATCH and DELETE.
+// Those probes go to Origin's host and to each host an exemption names.
+// It also probes each exempt pattern on its host with another method and a near-miss sibling path.
+// Those probes skip any request another exemption matches.
+// Only a 401, a 403 or a host-less 303 to /auth/signin counts as refused.
 // A 303 must carry an empty body or the exact body [http.Redirect] writes.
-// 401 and 403 response bodies are not inspected.
-//
-// Build s.Handler and s.Mux with the same wiring that main serves.
-// Routes added through [server.Mux.ServeMux], such as /auth/*, are not probed.
-// Neither are /healthz, the beacon or routes on a raw [http.ServeMux].
-//
-// A pass does not cover a route whose probes another gated route answers instead.
-// Gate a private Sub at its mount so that gap cannot leave a sub route open.
-// A front gate that refuses the probe's address, such as an IP check, hides the gates behind it.
-// Keep a site test for routes behind such a gate.
 //
 // Probes need no database: an Operator site can build auth.New(nil, nil, cfg).
 func Test(t testing.TB, s Site) {
@@ -54,172 +52,169 @@ func Test(t testing.TB, s Site) {
 }
 
 func check(s Site) []string {
-	origin, _, err := webhost.Parse(s.Origin)
+	origin, name, err := webhost.Parse(s.Origin)
 	if err != nil {
 		return []string{fmt.Sprintf("invalid origin %q", s.Origin)}
 	}
-	_, host, _ := strings.Cut(origin, "://")
+	u, _ := url.Parse(origin)
+	host, port := u.Host, u.Port()
+	// on maps a pattern's host to the Host header a probe sends, keeping Origin's port.
+	on := func(at string) string {
+		switch {
+		case at == "" || strings.EqualFold(at, name):
+			return host
+		case port != "":
+			return net.JoinHostPort(at, port)
+		}
+		return at
+	}
 	if s.Handler == nil {
 		return []string{"handler is nil"}
 	}
-	if s.Mux == nil {
-		return []string{"mux is nil"}
-	}
-	routes := s.Mux.Routes()
-	if len(routes) == 0 {
-		return []string{"no routes recorded"}
+	if s.Gate == nil {
+		return []string{"gate is nil"}
 	}
 
+	exempt := s.Gate.Patterns()
 	var fails []string
-	for _, p := range s.Public {
-		n := 0
-		for _, rt := range routes {
-			if rt.Pattern == p {
-				n++
-			}
+	for _, p := range s.Exempt {
+		if !slices.Contains(exempt, p) {
+			fails = append(fails, fmt.Sprintf("exempt %q: not passed to Gate.Exempt", p))
 		}
+	}
+	for _, p := range exempt {
+		if !slices.Contains(s.Exempt, p) {
+			fails = append(fails, fmt.Sprintf("Gate.Exempt %q: not listed in Site.Exempt", p))
+		}
+	}
+
+	defer gateprobe.Start()()
+	refuse := func(label, method, host string, u url.URL) {
+		ctx, seen := gateprobe.With(context.Background(), s.Gate)
+		r := probeRequest(method, host, u).WithContext(ctx)
+		w := httptest.NewRecorder()
+		s.Handler.ServeHTTP(w, r)
+		res := w.Result()
 		switch {
-		case n == 0:
-			fails = append(fails, fmt.Sprintf("public %q: not registered", p))
-		case n > 1:
-			fails = append(fails, fmt.Sprintf("public %q: matches %d routes", p, n))
+		case seen.Exempt():
+			fails = append(fails, fmt.Sprintf("%s: %s %s matched an exemption (answered %s)", label, method, u.EscapedPath(), status(res)))
+		case !seen.Gated():
+			fails = append(fails, fmt.Sprintf("%s: %s %s bypassed the tested gate (answered %s): server.Site.Gate is unset or wraps another gate", label, method, u.EscapedPath(), status(res)))
+		case !rejected(method, u, w):
+			fails = append(fails, describe(label, method, u.EscapedPath(), w))
 		}
 	}
-	probed, reached := false, false
-	for _, rt := range routes {
-		if slices.Contains(s.Public, rt.Pattern) {
-			continue
+	for _, m := range methods {
+		refuse("unexempt path", m, host, url.URL{Path: "/" + probe})
+	}
+	var others []string
+	for _, p := range exempt {
+		if _, at, _, ok := parse(p); ok && on(at) != host && !slices.Contains(others, at) {
+			others = append(others, at)
 		}
-		methods, urls, ok := targets(rt.Pattern)
+	}
+	for _, at := range others {
+		for _, m := range methods {
+			refuse("unexempt path on "+at, m, on(at), url.URL{Path: "/" + probe})
+		}
+	}
+	for i, p := range exempt {
+		method, at, path, ok := parse(p)
 		if !ok {
-			fails = append(fails, fmt.Sprintf("%s: probe does not match", rt.Pattern))
+			fails = append(fails, fmt.Sprintf("exempt %q: cannot parse", p))
 			continue
 		}
-		for _, target := range urls {
-			targetPath := target.url.EscapedPath()
-			for _, m := range methods {
-				r := probeRequest(m, host, target.url)
-				if !rt.Matches(r) {
-					if !target.optional {
-						fails = append(fails, fmt.Sprintf("%s: %s %s: probe does not match", rt.Pattern, m, targetPath))
-					}
-					continue
-				}
-				probed = true
-				w := httptest.NewRecorder()
-				hit, rewritten := s.Mux.Probe(s.Handler, w, r)
-				if hit {
-					reached = true
-				}
-				if rewritten {
-					fails = append(fails, fmt.Sprintf("%s: %s %s: route dispatched with rewritten path", rt.Pattern, m, targetPath))
-				}
-				if !rejected(m, target.url, w) {
-					fails = append(fails, describe(rt.Pattern, m, targetPath, w))
+		at = on(at)
+		self, others := http.NewServeMux(), http.NewServeMux()
+		self.Handle(p, http.NotFoundHandler())
+		for j, q := range exempt {
+			if j != i {
+				others.Handle(q, http.NotFoundHandler())
+			}
+		}
+		matches := func(mux *http.ServeMux, method string, u url.URL) bool {
+			_, pattern := mux.Handler(probeRequest(method, at, u))
+			return pattern != ""
+		}
+		if method != "" {
+			u := target(path, false)
+			for _, m := range []string{http.MethodPost, http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+				if !matches(self, m, u) && !matches(others, m, u) {
+					refuse(fmt.Sprintf("exempt %q method mismatch", p), m, at, u)
+					break
 				}
 			}
 		}
-	}
-	if probed && !reached {
-		fails = append(fails, "Handler does not serve Mux")
+		m, u := cmp.Or(method, http.MethodGet), target(path, true)
+		if !matches(others, m, u) {
+			refuse(fmt.Sprintf("exempt %q near miss", p), m, at, u)
+		}
 	}
 	return fails
 }
 
-type probeURL struct {
-	url      url.URL
-	optional bool
-}
-
-func targets(pattern string) (methods []string, urls []probeURL, ok bool) {
-	var method, rest string
+// parse splits a ServeMux pattern into its method, host and path.
+func parse(pattern string) (method, host, path string, ok bool) {
+	rest := pattern
 	if i := strings.IndexAny(pattern, " \t"); i >= 0 {
 		method = pattern[:i]
 		rest = strings.TrimLeft(pattern[i+1:], " \t")
-	} else {
-		rest = pattern
 	}
 	slash := strings.IndexByte(rest, '/')
 	if slash < 0 {
-		return nil, nil, false
+		return "", "", "", false
 	}
-	pathPat := rest[slash:]
-	rawSegs := strings.Split(pathPat, "/")
-	dec := make([]string, len(rawSegs))
-	enc := make([]string, len(rawSegs))
-	trailing := strings.HasSuffix(pathPat, "/")
-	catchAll := false
-	for i := 1; i < len(rawSegs); i++ {
-		s := rawSegs[i]
+	return method, rest[:slash], rest[slash:], true
+}
+
+func status(res *http.Response) string {
+	return fmt.Sprintf("%d %s", res.StatusCode, http.StatusText(res.StatusCode))
+}
+
+// target builds a path the pattern path matches, or with sibling a path beside it that it does not.
+func target(path string, sibling bool) url.URL {
+	segs := strings.Split(path, "/")
+	dec := make([]string, len(segs))
+	enc := make([]string, len(segs))
+	last := -1
+	for i := 1; i < len(segs); i++ {
+		s := segs[i]
 		switch {
 		case s == "{$}":
-			dec[i], enc[i] = "", ""
 		case strings.HasPrefix(s, "{") && strings.HasSuffix(s, "}"):
 			dec[i], enc[i] = probe, probe
-			if strings.HasSuffix(s, "...}") {
-				catchAll = true
-			}
 		default:
 			u, err := url.PathUnescape(s)
 			if err != nil {
 				u = s
 			}
-			dec[i] = u
-			enc[i] = url.PathEscape(u)
+			dec[i], enc[i] = u, url.PathEscape(u)
+			if u != "" {
+				last = i
+			}
 		}
 	}
-
-	if trailing {
-		childDec := slices.Clone(dec)
-		childEnc := slices.Clone(enc)
-		childDec[len(childDec)-1] = probe
-		childEnc[len(childEnc)-1] = probe
-		urls = []probeURL{
-			{url: makeURL(childDec, childEnc)},
-			{url: makeURL(dec, enc), optional: true},
-		}
-	} else if catchAll {
-		rootDec := slices.Clone(dec)
-		rootEnc := slices.Clone(enc)
-		rootDec[len(rootDec)-1] = ""
-		rootEnc[len(rootEnc)-1] = ""
-		urls = []probeURL{
-			{url: makeURL(dec, enc)},
-			{url: makeURL(rootDec, rootEnc), optional: true},
-		}
-	} else {
-		urls = []probeURL{{url: makeURL(dec, enc)}}
+	if sibling && last > 0 {
+		dec[last] += "-" + probe
+		enc[last] += "-" + probe
 	}
-
-	switch method {
-	case "":
-		methods = []string{
-			http.MethodGet, http.MethodHead, http.MethodPost,
-			http.MethodPut, http.MethodPatch, http.MethodDelete,
-		}
-	case http.MethodGet:
-		methods = []string{http.MethodGet, http.MethodHead}
-	default:
-		methods = []string{method}
+	if strings.HasSuffix(path, "/") {
+		dec[len(dec)-1], enc[len(enc)-1] = probe, probe
 	}
-	return methods, urls, true
-}
-
-func makeURL(dec, enc []string) url.URL {
-	path := strings.Join(dec, "/")
-	raw := strings.Join(enc, "/")
-	u := url.URL{Path: path}
-	if raw != path {
+	if sibling && last < 0 {
+		return url.URL{Path: "/" + probe + "/" + probe}
+	}
+	u := url.URL{Path: strings.Join(dec, "/")}
+	if raw := strings.Join(enc, "/"); raw != u.Path {
 		u.RawPath = raw
 	}
 	return u
 }
 
 func probeRequest(method, host string, u url.URL) *http.Request {
-	uc := u
 	return &http.Request{
 		Method:     method,
-		URL:        &uc,
+		URL:        &u,
 		Proto:      "HTTP/1.1",
 		ProtoMajor: 1,
 		ProtoMinor: 1,
@@ -227,7 +222,7 @@ func probeRequest(method, host string, u url.URL) *http.Request {
 		Body:       http.NoBody,
 		Host:       host,
 		RemoteAddr: "192.0.2.1:1234",
-		RequestURI: uc.RequestURI(),
+		RequestURI: u.RequestURI(),
 	}
 }
 
@@ -266,22 +261,21 @@ func signinLocation(h http.Header) (string, bool) {
 
 func redirectBody(method string, target url.URL, loc string) []byte {
 	rec := httptest.NewRecorder()
-	u := target
-	http.Redirect(rec, &http.Request{Method: method, URL: &u}, loc, http.StatusSeeOther)
+	http.Redirect(rec, &http.Request{Method: method, URL: &target}, loc, http.StatusSeeOther)
 	return rec.Body.Bytes()
 }
 
-func describe(pattern, method, path string, w *httptest.ResponseRecorder) string {
+func describe(label, method, path string, w *httptest.ResponseRecorder) string {
 	res := w.Result()
 	if res.StatusCode == http.StatusSeeOther {
 		locs := res.Header.Values("Location")
 		if len(locs) != 1 {
-			return fmt.Sprintf("%s: %s %s answered 303 with %d Location headers signed out", pattern, method, path, len(locs))
+			return fmt.Sprintf("%s: %s %s answered 303 with %d Location headers signed out", label, method, path, len(locs))
 		}
 		if _, ok := signinLocation(res.Header); !ok {
-			return fmt.Sprintf("%s: %s %s answered 303 to %q signed out", pattern, method, path, locs[0])
+			return fmt.Sprintf("%s: %s %s answered 303 to %q signed out", label, method, path, locs[0])
 		}
-		return fmt.Sprintf("%s: %s %s answered 303 with unexpected body signed out", pattern, method, path)
+		return fmt.Sprintf("%s: %s %s answered 303 with unexpected body signed out", label, method, path)
 	}
-	return fmt.Sprintf("%s: %s %s answered %d %s signed out", pattern, method, path, res.StatusCode, http.StatusText(res.StatusCode))
+	return fmt.Sprintf("%s: %s %s answered %s signed out", label, method, path, status(res))
 }
