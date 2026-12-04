@@ -149,6 +149,19 @@ func updateCmd() int {
 	if len(replaces) > 0 {
 		return 1
 	}
+	data, err := os.ReadFile(s.path("go.mod"))
+	if err != nil {
+		log.Error("Failed to read go.mod", slog.String("error", err.Error()))
+		return 1
+	}
+	public, bad := readRing(s.mod, data)
+	for _, f := range bad {
+		log.Error("Refusing to update with an invalid ring line; "+f.rule.fix,
+			slog.String("file", f.file), slog.Int("line", f.line), slog.String("problem", f.msg))
+	}
+	if len(bad) > 0 {
+		return 1
+	}
 	old, oldTempl := s.version(hgmxPath), s.version(templPath)
 	if old == "" {
 		old = "(none)"
@@ -192,21 +205,31 @@ func updateCmd() int {
 	defer stop()
 	latest, err := latestHgmx(ctx)
 	if err != nil {
-		log.Error("Could not resolve hgmx master; update aborted", slog.String("error", err.Error()))
+		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
 		return 1
 	}
-	commit := latest.master[:12]
-	target, err := hgmxVersion(ctx, commit)
+	rev, behind, err := latest.target(public, s.version(hgmxPath))
 	if err != nil {
-		log.Error("Could not resolve hgmx master commit's module version; update aborted", slog.String("commit", commit), slog.String("error", err.Error()))
+		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
 		return 1
 	}
-	if semver.Compare(target, s.version(hgmxPath)) < 0 {
-		log.Error("Refusing to downgrade hgmx", slog.String("current", old), slog.String("target", target), slog.String("master", commit))
-		return 1
+	if public && !behind {
+		log.Info("hgmx " + old + " is already at or above the newest tag " + rev + "; go.mod unchanged")
+		return 0
+	}
+	if !public {
+		target, err := hgmxVersion(ctx, rev)
+		if err != nil {
+			log.Error("Could not resolve hgmx master commit's module version; update aborted", slog.String("commit", rev), slog.String("error", err.Error()))
+			return 1
+		}
+		if semver.Compare(target, s.version(hgmxPath)) < 0 {
+			log.Error("Refusing to downgrade hgmx", slog.String("current", old), slog.String("target", target), slog.String("master", rev))
+			return 1
+		}
 	}
 	for _, args := range [][]string{
-		{"get", "-tool", hgmxTool + "@" + commit},
+		{"get", "-tool", hgmxTool + "@" + rev},
 		{"mod", "tidy"},
 	} {
 		log.Info("Running go " + strings.Join(args, " "))

@@ -18,7 +18,12 @@ const hgmxRefLines = "294690d89e1aea47982c8be93bfb4a011b69b363\trefs/heads/maste
 	"294690d89e1aea47982c8be93bfb4a011b69b363\trefs/tags/v0.1.1\n" +
 	"edcd391fa47d0000000000000000000000000000\trefs/tags/v0.0.33\n" +
 	"294690d89e1aea47982c8be93bfb4a011b69b363\trefs/tags/v0.2.0\n" +
-	"edcd391fa47d0000000000000000000000000000\trefs/tags/v0.2.0^{}\n"
+	"edcd391fa47d0000000000000000000000000000\trefs/tags/v0.2.0^{}\n" +
+	"cccccccccccccccccccccccccccccccccccccccc\trefs/tags/v0.3.0-beta.9\n" +
+	"dddddddddddddddddddddddddddddddddddddddd\trefs/tags/v0.3.0-beta.10\n" +
+	"ffffffffffffffffffffffffffffffffffffffff\trefs/tags/v0.4.0+meta\n" +
+	"ffffffffffffffffffffffffffffffffffffffff\trefs/tags/v1.0\n" +
+	"ffffffffffffffffffffffffffffffffffffffff\trefs/tags/latest\n"
 
 func TestParseHgmxRefs(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(hgmxRefLines), "\n")
@@ -32,10 +37,15 @@ func TestParseHgmxRefs(t *testing.T) {
 			t.Fatalf("master: %s", refs.master)
 		}
 		want := map[string]string{
-			"v0.1.0":  refs.master,
-			"v0.1.1":  refs.master,
-			"v0.0.33": "edcd391fa47d0000000000000000000000000000",
-			"v0.2.0":  "edcd391fa47d0000000000000000000000000000",
+			"v0.1.0":         refs.master,
+			"v0.1.1":         refs.master,
+			"v0.0.33":        "edcd391fa47d0000000000000000000000000000",
+			"v0.2.0":         "edcd391fa47d0000000000000000000000000000",
+			"v0.3.0-beta.9":  "cccccccccccccccccccccccccccccccccccccccc",
+			"v0.3.0-beta.10": "dddddddddddddddddddddddddddddddddddddddd",
+			"v0.4.0+meta":    "ffffffffffffffffffffffffffffffffffffffff",
+			"v1.0":           "ffffffffffffffffffffffffffffffffffffffff",
+			"latest":         "ffffffffffffffffffffffffffffffffffffffff",
 		}
 		if !maps.Equal(refs.tags, want) {
 			t.Fatalf("tags: %v; want %v", refs.tags, want)
@@ -48,6 +58,41 @@ func TestParseHgmxRefs(t *testing.T) {
 	}
 }
 
+func TestHgmxTarget(t *testing.T) {
+	const master = "294690d89e1a"
+	refs, err := parseHgmxRefs(hgmxRefLines)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		public   bool
+		required string
+		rev      string
+		behind   bool
+	}{
+		{false, "v0.0.36-0.20261101201201-" + master, master, false},
+		{false, "v0.3.0-beta.10", master, true},
+		{true, "v0.2.0", "v0.3.0-beta.10", true},
+		{true, "v0.3.0-beta.9", "v0.3.0-beta.10", true},
+		{true, "v0.3.0-beta.10", "v0.3.0-beta.10", false},
+		{true, "v0.3.0-beta.10.0.20261204020459-" + master, "v0.3.0-beta.10", false},
+		{true, "v0.3.0", "v0.3.0-beta.10", false},
+		{true, "", "v0.3.0-beta.10", true},
+	} {
+		rev, behind, err := refs.target(tt.public, tt.required)
+		if err != nil || rev != tt.rev || behind != tt.behind {
+			t.Errorf("target(%t, %q) = %q, %t, %v; want %q, %t", tt.public, tt.required, rev, behind, err, tt.rev, tt.behind)
+		}
+	}
+	untagged, err := parseHgmxRefs(strings.SplitAfter(hgmxRefLines, "\n")[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := untagged.target(true, "v0.2.0"); err == nil {
+		t.Error("public target without tags: got no error")
+	}
+}
+
 func TestHgmxLatest(t *testing.T) {
 	const latest = "294690d89e1a"
 	const current = "v0.0.36-0.20261101201201-" + latest
@@ -57,17 +102,23 @@ func TestHgmxLatest(t *testing.T) {
 	}
 	for _, tt := range []struct {
 		name    string
+		public  bool
 		version string
 		want    string
 	}{
-		{"current", current, ""},
-		{"same-commit", "v0.0.0-20261101201201-" + latest, ""},
-		{"annotated-tag", "v0.1.0", ""},
-		{"lightweight-tag", "v0.1.1", ""},
-		{"old-annotated-tag", "v0.2.0", "go.mod [hgmx-latest] site requires hgmx v0.2.0; master resolves to " + latest + "\n"},
-		{"unknown-tag", "v0.3.0", "go.mod [hgmx-latest] site requires hgmx v0.3.0; master resolves to " + latest + "\n"},
-		{"old-module", "v0.0.33", "go.mod [hgmx-latest] site requires hgmx v0.0.33; master resolves to " + latest + "\n"},
-		{"old-commit", "v0.0.36-0.20261101193023-edcd391fa47d", "go.mod [hgmx-latest] site requires hgmx v0.0.36-0.20261101193023-edcd391fa47d; master resolves to " + latest + "\n"},
+		{"current", false, current, ""},
+		{"same-commit", false, "v0.0.0-20261101201201-" + latest, ""},
+		{"annotated-tag", false, "v0.1.0", ""},
+		{"lightweight-tag", false, "v0.1.1", ""},
+		{"old-annotated-tag", false, "v0.2.0", "go.mod [hgmx-latest] site requires hgmx v0.2.0; master resolves to " + latest + "\n"},
+		{"unknown-tag", false, "v0.3.0", "go.mod [hgmx-latest] site requires hgmx v0.3.0; master resolves to " + latest + "\n"},
+		{"newest-tag", false, "v0.3.0-beta.10", "go.mod [hgmx-latest] site requires hgmx v0.3.0-beta.10; master resolves to " + latest + "\n"},
+		{"old-module", false, "v0.0.33", "go.mod [hgmx-latest] site requires hgmx v0.0.33; master resolves to " + latest + "\n"},
+		{"old-commit", false, "v0.0.36-0.20261101193023-edcd391fa47d", "go.mod [hgmx-latest] site requires hgmx v0.0.36-0.20261101193023-edcd391fa47d; master resolves to " + latest + "\n"},
+		{"public-behind", true, "v0.2.0", "go.mod [hgmx-latest] site requires hgmx v0.2.0; the public ring's newest tag is v0.3.0-beta.10\n"},
+		{"public-prerelease-behind", true, "v0.3.0-beta.9", "go.mod [hgmx-latest] site requires hgmx v0.3.0-beta.9; the public ring's newest tag is v0.3.0-beta.10\n"},
+		{"public-on-tag", true, "v0.3.0-beta.10", ""},
+		{"public-above", true, "v0.3.1-0.20261204020459-" + latest, ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -80,7 +131,9 @@ func TestHgmxLatest(t *testing.T) {
 				t.Fatal(err)
 			}
 			a := &audit{site: s}
-			a.hgmxLatest(refs)
+			if err := a.hgmxLatest(refs, tt.public); err != nil {
+				t.Fatal(err)
+			}
 			var got strings.Builder
 			for _, f := range a.findings {
 				got.WriteString(f.String() + "\n")
@@ -136,6 +189,69 @@ func TestHgmxOffline(t *testing.T) {
 	}
 	if len(a.findings) != 0 {
 		t.Fatalf("offline findings: %v", a.findings)
+	}
+}
+
+func TestHgmxRing(t *testing.T) {
+	bin := t.TempDir()
+	git := "#!/bin/sh\nprintf '%s' '" + hgmxRefLines + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(git), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	const mod = "module example.com/site\n\ngo 1.27.0\n\nrequire " + hgmxPath + " v0.2.0\n\ntool " + hgmxTool + "\n"
+	const master = "go.mod [hgmx-latest] site requires hgmx v0.2.0; master resolves to 294690d89e1a\n"
+	const tag = "go.mod [hgmx-latest] site requires hgmx v0.2.0; the public ring's newest tag is v0.3.0-beta.10\n"
+	const outside = " [hgmx-ring] hgmx:ring outside the comment lines directly above module\n"
+	for _, tt := range []struct {
+		name string
+		mod  string
+		want string
+	}{
+		{"absent", mod, master},
+		{"public", "//hgmx:ring public\n" + mod, tag},
+		{"internal", "//hgmx:ring internal\n" + mod, master},
+		{"among-comments", "// site\n//hgmx:ring public\n// notes\n" + mod, tag},
+		{"crlf", strings.ReplaceAll("//hgmx:ring public\n"+mod, "\n", "\r\n"), tag},
+		{"module-suffix", strings.Replace(mod, "site\n", "site //hgmx:ring public\n", 1), "go.mod:1:25" + outside},
+		{"require-block", strings.Replace(mod, "require "+hgmxPath+" v0.2.0", "require (\n\t//hgmx:ring public\n\t"+hgmxPath+" v0.2.0\n)", 1), "go.mod:6:2" + outside},
+		{"trailing", strings.Replace(mod, "v0.2.0", "v0.2.0 //hgmx:ring public", 1), "go.mod:5:40" + outside},
+		{"detached", "//hgmx:ring public\n\n" + mod, "go.mod:1:1" + outside},
+		{"duplicate", "//hgmx:ring public\n//hgmx:ring internal\n" + mod, "go.mod:2:1 [hgmx-ring] second ring line; line 1 declares the ring\n"},
+		{"bad-value", "//hgmx:ring parked\n" + mod, `go.mod:1:1 [hgmx-ring] "//hgmx:ring parked" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
+		{"extra-text", "//hgmx:ring public // betas\n" + mod, `go.mod:1:1 [hgmx-ring] "//hgmx:ring public // betas" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
+		{"equals", "//hgmx:ring=public\n" + mod, `go.mod:1:1 [hgmx-ring] "//hgmx:ring=public" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
+		{"ignore-latest", "//hgmx:ignore hgmx-latest beta ring\n//hgmx:ring parked\n" + mod,
+			"go.mod:1:1 [hgmx/ignore] unused ignore: no hgmx-latest finding on this or the next line\n" +
+				`go.mod:2:1 [hgmx-ring] "//hgmx:ring parked" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
+		{"ignore-ring", "//hgmx:ignore hgmx-ring beta ring\n//hgmx:ring parked\n" + mod,
+			"go.mod:1:1 [hgmx/ignore] hgmx-ring findings cannot be ignored\n" +
+				`go.mod:2:1 [hgmx-ring] "//hgmx:ring parked" is neither //hgmx:ring public nor //hgmx:ring internal` + "\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(tt.mod), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s, err := loadSite(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := &audit{site: s}
+			if err := a.directives("go.mod"); err != nil {
+				t.Fatal(err)
+			}
+			if err := a.hgmx(); err != nil {
+				t.Fatal(err)
+			}
+			var got strings.Builder
+			for _, f := range a.resolve(true) {
+				got.WriteString(f.String() + "\n")
+			}
+			if got.String() != tt.want {
+				t.Fatalf("findings:\n%swant:\n%s", got.String(), tt.want)
+			}
+		})
 	}
 }
 

@@ -41,11 +41,12 @@ Run these from the site's module root; there is no justfile.
 | `go tool hgmx dev [-- site flags…]` | Watch templ and CSS; restart the site with disk-backed static files |
 | `go tool hgmx fmt`                  | Format Go and templ                                                 |
 | `go tool hgmx migrate …`            | Run `go run ./cmd/server migrate …`                                 |
-| `go tool hgmx update`               | Update hgmx to master and tidy                                      |
+| `go tool hgmx update`               | Update hgmx to the site's ring target and tidy                      |
 | `go tool hgmx credentials`          | Build the site and write `credentials.json`                         |
 | `go tool hgmx credentials check …`  | Test SMTP and Google client authentication                          |
 | `go tool hgmx check`                | Check generated files, rules, credentials, format, vet, build, test |
 
+`update` targets hgmx master, or hgmx's newest tag when `go.mod` declares `//hgmx:ring public`; see [hgmx: Ring](CONVENTIONS.md#hgmx-ring).
 `check` compares generated output to the tree without writing.
 Commit `credentials.json` even for zero-secret sites; the credentials stage compares it byte-for-byte.
 See [credential wiring and live checks](CONVENTIONS.md#hgmx-credentials); ordinary `check` skips live provider checks.

@@ -677,12 +677,19 @@ Recover by deploying forward, not by staying rolled back; sessions created durin
 
 ### hgmx: Latest
 
-**Every site stays on the latest hgmx master while hgmx is being built out.**
-`go tool hgmx check` compares the commit in `go.mod` with master from one `git ls-remote` lookup of master and tags, using peeled commits for annotated tags.
+**A site follows hgmx master unless its `go.mod` declares the public ring, which follows hgmx's newest tag.**
+[hgmx: Ring](#hgmx-ring) defines the declaration.
+
+`go tool hgmx check` reads master and tags from one `git ls-remote` lookup, using peeled commits for annotated tags.
+An internal site fails this rule unless the commit in `go.mod` is master's.
+The newest tag is the highest canonical semver tag, pre-releases included; tags with build metadata are ignored.
+A public site fails only when that tag is a higher version than its requirement, so a pseudo-version above the tag passes.
 If resolution fails, including offline, missing git or after a 10-second timeout, it warns with the cause and skips this rule.
 
-Run `go tool hgmx update` to resolve master with git and run `go get -tool github.com/cogikyo/hgmx/cmd/hgmx@<12-char commit>`, then `go mod tidy`.
-Update fails if master cannot be resolved or its module version is older than the site's current requirement.
+`go tool hgmx update` runs `go get -tool github.com/cogikyo/hgmx/cmd/hgmx@<target>`, then `go mod tidy`.
+The target is master's 12-character commit on the internal ring and the newest tag on the public ring.
+Update fails if the target cannot be resolved, or if master's module version is older than an internal site's current requirement.
+A public site already at or above the newest tag is left unchanged.
 It prints the old → new hgmx version and suggests `go tool hgmx gen` before `go tool hgmx check` if templ changed.
 
 **Moving an existing site:** create `cmd/server/` and `git mv` root `package main` files there, including wiring and command tests.
@@ -690,11 +697,37 @@ Move other root code to its owner, other commands to `cmd/<name>/` and library p
 Replace the old root binary entry in `.gitignore` with `/server`.
 Run `go tool hgmx update`, `go tool hgmx credentials` and `go tool hgmx check`, in order; point deploy builds at `./cmd/server`.
 
+### hgmx: Ring
+
+**A site declares its ring with one whole comment line directly above the `module` line in `go.mod`.**
+The line is exactly `//hgmx:ring public` or `//hgmx:ring internal`, apart from surrounding spaces.
+It may sit among other comment lines above `module`, but no blank line may separate it from `module`:
+
+```go
+//hgmx:ring public
+module example.com/site
+```
+
+A `go.mod` with no `hgmx:ring` text is on the internal ring.
+Any other `hgmx:ring` text in `go.mod` is an `hgmx-ring` finding that `//hgmx:ignore` cannot silence: `check` reports it, and `update` refuses to run.
+That includes a second ring line, another value, or extra text after the value.
+It also includes `hgmx:ring` anywhere else, such as after `module` or a requirement, inside or above a `require` block, or separated from `module` by a blank line.
+The line belongs above `module` because `go get` and `go mod tidy` keep comments there but delete a comment attached to a requirement they drop; a public site that lost its ring line would move to master.
+
+**First ring-aware update:** an hgmx pinned before ring support moves every site to master and reports `//hgmx:ring` as an unknown directive.
+Make the first update after adding the ring line with a ring-aware hgmx, from the site's module root:
+
+```bash
+go run github.com/cogikyo/hgmx/cmd/hgmx@<rev> update
+```
+
+`<rev>` is any hgmx version or commit with ring support, such as `master`.
+
 ### hgmx: Tool
 
 **Declare `tool github.com/cogikyo/hgmx/cmd/hgmx` in the site's `go.mod` and use `go tool hgmx`.**
 The library and CLI then use the same module version and cannot drift.
-For a first install, run `go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master`.
+For a first install, run `go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master`; a public site installs at the newest tag instead.
 
 ### hgmx: Skills
 
@@ -728,7 +761,7 @@ The `hgmx-skills` rule in `go tool hgmx check` fails on missing, stale, edited o
 | `go tool hgmx credentials check …`  | Test SMTP and Google client authentication                                       |
 | `go tool hgmx icons …`              | Add, sync, update or check site-owned copies in `views/icons/`                   |
 | `go tool hgmx skills`               | Sync skills into `.agents/skills/` (link `.claude/skills/` if `.claude/` exists) |
-| `go tool hgmx update`               | Update hgmx to master, tidy modules and sync skills                              |
+| `go tool hgmx update`               | Update hgmx to its ring's target, tidy modules and sync skills                   |
 | `go tool hgmx palette --lua <hex>`  | Write an OKLCH Lua palette from a hex seed to stdout                             |
 | `go tool hgmx info`                 | Print hgmx and Go versions                                                       |
 | `go tool hgmx check`                | Check generated files, rules, credentials, format, vet, build, test              |

@@ -29,13 +29,18 @@ type rule struct {
 var (
 	ruleHgmxLatest = &rule{
 		"hgmx-latest",
-		"every site stays on the latest hgmx master while hgmx is being built out",
-		"run go tool hgmx update",
+		"a site stays on hgmx master, or on hgmx's newest tag when a //hgmx:ring public line sits directly above module in go.mod",
+		"run go tool hgmx update, which moves the site to master or, on the public ring, to the newest tag",
+	}
+	ruleHgmxRing = &rule{
+		"hgmx-ring",
+		"the ring is one //hgmx:ring public or //hgmx:ring internal line directly above module, where go get and go mod tidy keep it",
+		"keep one //hgmx:ring public line directly above module and delete any other hgmx:ring text; delete it all to follow master",
 	}
 	ruleHgmxTool = &rule{
 		"hgmx-tool",
 		"the site's go.mod pins the hgmx library and CLI together so they cannot drift",
-		"run go tool hgmx update; for a first install, run go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master",
+		"run go tool hgmx update; for a first install, run go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master, or @<newest tag> on the public ring",
 	}
 	ruleHgmxSkills = &rule{
 		"hgmx-skills",
@@ -150,7 +155,7 @@ var (
 )
 
 var rules = []*rule{
-	ruleHgmxLatest, ruleHgmxTool, ruleHgmxSkills,
+	ruleHgmxLatest, ruleHgmxRing, ruleHgmxTool, ruleHgmxSkills,
 	ruleJustfile, ruleInternal, ruleVendor, ruleRootGo, ruleCmd, ruleGoVersion, ruleTemplVersion,
 	ruleDirection, ruleStoreOnly, ruleLiveModels,
 	ruleAutoMigrate, ruleGlobal, ruleSlogContext, ruleExit,
@@ -326,14 +331,21 @@ func (a *audit) directives(rel string) error {
 		if !ok {
 			continue
 		}
+		if rel == "go.mod" && strings.HasPrefix(d.Name, "ring") {
+			continue
+		}
 		ig := &ignore{file: rel, line: n, col: i + 1}
 		name, reason, _ := strings.Cut(d.Args, " ")
 		ig.rule, ig.reason = name, strings.TrimSpace(reason)
 		switch {
+		case d.Name == "ring":
+			ig.bad = "//hgmx:ring belongs in go.mod"
 		case d.Name != "ignore":
 			ig.bad = fmt.Sprintf("unknown directive //hgmx:%s", d.Name)
 		case name == "":
 			ig.bad = "ignore names no rule"
+		case name == ruleHgmxRing.name:
+			ig.bad = "hgmx-ring findings cannot be ignored"
 		case !slices.ContainsFunc(rules, func(r *rule) bool { return r.name == name }):
 			ig.bad = fmt.Sprintf("ignore names unknown rule %s", name)
 		case ig.reason == "":

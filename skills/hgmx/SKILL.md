@@ -30,8 +30,8 @@ Keep the module root free of `.go` and `.templ` files, process wiring beside `cm
 
 1. Run **`go tool hgmx check`** to find the current failures.
    It checks contracts, generation, runtime pins, site rules, credentials, format, vet, build and tests without writing fixes; contracts and pins run only when present.
-2. Keep the site on **latest hgmx master** while hgmx is being built out.
-   Run `go tool hgmx update` when behind; it updates the library and tool, tidies modules, and re-syncs skills.
+2. Keep the site on **its ring's hgmx target**: master, or the newest tag when `go.mod` declares `//hgmx:ring public`.
+   Run `go tool hgmx update` when behind; it moves the library and tool to that target, tidies modules, and re-syncs skills.
    A failed remote lookup makes the latest-version check warn and skip, so an offline pass does not prove currency.
 3. Use **`go tool hgmx dev`** while editing.
    Run `go tool hgmx gen` and `go tool hgmx fmt` to write generated and formatted files.

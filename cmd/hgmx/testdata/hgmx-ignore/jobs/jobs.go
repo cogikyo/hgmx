@@ -17,3 +17,6 @@ func Wait() {
 
 //hgmx:ignore exit/anywhere typo in the rule name
 func Run() {}
+
+//hgmx:ring public
+func Ring() {}
