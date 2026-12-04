@@ -40,7 +40,7 @@ var (
 	ruleHgmxTool = &rule{
 		"hgmx-tool",
 		"the site's go.mod pins the hgmx library and CLI together so they cannot drift",
-		"run go tool hgmx update; for a first install, run go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master, or @<newest tag> on the public ring",
+		"run go tool hgmx update; for a first install, run go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master, or on the public ring @<newest tag> or @<current requirement>, whichever is higher",
 	}
 	ruleHgmxSkills = &rule{
 		"hgmx-skills",

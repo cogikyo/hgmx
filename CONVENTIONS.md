@@ -684,7 +684,8 @@ Recover by deploying forward, not by staying rolled back; sessions created durin
 An internal site fails this rule unless the commit in `go.mod` is master's.
 The newest tag is the highest canonical semver tag, pre-releases included; tags with build metadata are ignored.
 A public site fails only when that tag is a higher version than its requirement, so a pseudo-version above the tag passes.
-If `go.mod` requires `github.com/cogikyo/hgmx` more than once, this rule reports each extra requirement and skips the comparison, and `update` refuses to run.
+If `go.mod` requires `github.com/cogikyo/hgmx` more than once, `go tool` stops before hgmx runs; delete the extra requirement by hand, since `go mod tidy` keeps the highest version.
+When hgmx runs through `go run …@<rev>`, this rule reports each extra requirement and skips the comparison, and `update` refuses to run.
 If resolution fails, including offline, missing git or after a 10-second timeout, it warns with the cause and skips this rule.
 
 `go tool hgmx update` runs `go get -tool github.com/cogikyo/hgmx/cmd/hgmx@<target>`, then `go mod tidy`, then `go tool hgmx skills`.
