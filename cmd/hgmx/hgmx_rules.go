@@ -68,7 +68,7 @@ func (s site) ring() (public bool, bad []finding) {
 		switch {
 		case module.InBlock:
 			f.msg = "hgmx:ring with a module block; the ring needs a one-line module statement"
-			f.fix = "write module " + s.mod.Module.Mod.Path + " on one line, then keep one //hgmx:ring public line directly above it"
+			f.fix = "write module " + s.mod.Module.Mod.Path + " on one line, then keep at most one //hgmx:ring public or //hgmx:ring internal line directly above it"
 		case !ok:
 			f.msg = "hgmx:ring outside the comment lines directly above module"
 		case tok != "//hgmx:ring public" && tok != "//hgmx:ring internal":

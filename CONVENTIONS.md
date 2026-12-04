@@ -725,7 +725,7 @@ Make the first move with the newest tag's hgmx, from the site's module root:
 go run github.com/cogikyo/hgmx/cmd/hgmx@<tag> update
 ```
 
-Name the tag instead of `master`, so the move runs the release the site will pin.
+Name the tag instead of `master`, so a public site's move runs the release it will pin.
 Later updates use `go tool hgmx update`.
 
 **Parked sites:** the `cogictl fleet` runner holds a site only when its own pin list names it, as it does for the site on v0.8.0; `go.mod` has no ring value for parking.
@@ -744,7 +744,7 @@ A public site installs at the newest tag instead, or at its current hgmx require
 **Each site commits the agent skills of its pinned hgmx version, unedited.**
 `go tool hgmx skills` writes them to `.agents/skills/<name>/` and records a SHA-256 of each written file in `.agents/skills/hgmx.sum`, in `sha256sum` format.
 When `.claude/` exists, it also links `.claude/skills/<name>` to the skill folder, relative to the physical `.claude/skills/` folder.
-`go tool hgmx update` runs it after the module bump.
+`go tool hgmx update` runs it after the module bump, or alone when a public site needs no bump.
 When a bump changes a skill, `hgmx-skills` reports the site's copies stale until that sync runs.
 
 Put site-specific guidance in `SITE.md` beside a skill; hgmx never writes or removes it.
