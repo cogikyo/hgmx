@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/a-h/templ"
+
 	"github.com/cogikyo/hgmx/icons/glyph"
 )
 
@@ -33,6 +35,11 @@ type Name string
 
 func (n Name) Render(_ context.Context, w io.Writer) error {
 	return Set.Render(w, string(n))
+}
+
+// Titled labels the icon for icon-only controls; see [glyph.Set.Titled].
+func (n Name) Titled(title string) templ.Component {
+	return Set.Titled(string(n), title)
 }
 
 func (n Name) Tags() []string {

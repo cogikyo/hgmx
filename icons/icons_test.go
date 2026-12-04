@@ -26,9 +26,32 @@ func TestRender(t *testing.T) {
 		if n.Tags() == nil {
 			t.Errorf("%s: no tags", n)
 		}
+		open, body, _ := strings.Cut(html, ">")
+		if !strings.HasSuffix(open, ` aria-hidden="true" focusable="false"`) {
+			t.Errorf("%s: not decorative: %q", n, open)
+		}
+		var titled strings.Builder
+		if err := n.Titled(`Close "it"`).Render(ctx, &titled); err != nil {
+			t.Fatalf("%s titled: %v", n, err)
+		}
+		want := strings.TrimSuffix(open, ` aria-hidden="true" focusable="false"`) +
+			` role="img" aria-label="Close &#34;it&#34;" focusable="false">` + body
+		if titled.String() != want {
+			t.Errorf("%s titled:\n got %.200q\nwant %.200q", n, titled.String(), want)
+		}
 	}
 	if err := Name("no-such-icon").Render(ctx, &strings.Builder{}); err == nil {
 		t.Error("unknown name rendered without error")
+	}
+	var plain, untitled strings.Builder
+	if err := Plus.Render(ctx, &plain); err != nil {
+		t.Fatal(err)
+	}
+	if err := Plus.Titled("").Render(ctx, &untitled); err != nil {
+		t.Fatal(err)
+	}
+	if plain.String() != untitled.String() {
+		t.Errorf("empty title = %q, want decorative %q", untitled.String(), plain.String())
 	}
 }
 

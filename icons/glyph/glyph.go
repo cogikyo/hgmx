@@ -5,6 +5,7 @@ package glyph
 
 import (
 	"bytes"
+	"context"
 	_ "embed"
 	"encoding/json"
 	"encoding/xml"
@@ -41,9 +42,12 @@ var Hover = templ.Attributes{
 }
 
 type glyph struct {
-	markup string
-	tags   []string
+	open string
+	body string
+	tags []string
 }
+
+const decorative = ` aria-hidden="true" focusable="false"`
 
 type Set struct {
 	glyphs map[string]glyph
@@ -78,11 +82,11 @@ func Load(fsys fs.FS) (*Set, error) {
 		if animated {
 			s.anims[name] = anim
 		}
-		markup, err := render(name, data, animated)
+		open, body, err := render(name, data, animated)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", file, err)
 		}
-		s.glyphs[name] = glyph{markup: markup, tags: tags[name]}
+		s.glyphs[name] = glyph{open: open, body: body, tags: tags[name]}
 		s.names = append(s.names, name)
 	}
 	slices.Sort(s.names)
@@ -98,19 +102,19 @@ func MustLoad(fsys fs.FS) *Set {
 	return s
 }
 
-func render(name string, data []byte, animated bool) (string, error) {
+func render(name string, data []byte, animated bool) (open, body string, err error) {
 	d := xml.NewDecoder(bytes.NewReader(data))
 	tok, err := d.Token()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	root, ok := tok.(xml.StartElement)
 	if !ok || root.Name.Local != "svg" {
-		return "", fmt.Errorf("want an <svg> root, got %T", tok)
+		return "", "", fmt.Errorf("want an <svg> root, got %T", tok)
 	}
-	body, ok := bytes.CutSuffix(bytes.TrimSpace(data[d.InputOffset():]), []byte("</svg>"))
+	inner, ok := bytes.CutSuffix(bytes.TrimSpace(data[d.InputOffset():]), []byte("</svg>"))
 	if !ok {
-		return "", fmt.Errorf("want </svg> at the end")
+		return "", "", fmt.Errorf("want </svg> at the end")
 	}
 
 	var b strings.Builder
@@ -126,9 +130,11 @@ func render(name string, data []byte, animated bool) (string, error) {
 		}
 		fmt.Fprintf(&b, ` %s="%s"`, key, html.EscapeString(a.Value))
 	}
+	open = b.String()
+	b.Reset()
 	b.WriteString(">")
 	sep := ""
-	for line := range bytes.Lines(body) {
+	for line := range bytes.Lines(inner) {
 		line = bytes.TrimSpace(line)
 		b.WriteString(sep)
 		b.Write(line)
@@ -138,7 +144,7 @@ func render(name string, data []byte, animated bool) (string, error) {
 		}
 	}
 	b.WriteString("</svg>")
-	return b.String(), nil
+	return open, b.String(), nil
 }
 
 // Ident converts a hyphenated icon name to its Go constant name.
@@ -153,14 +159,29 @@ func Ident(name string) string {
 	return b.String()
 }
 
-// Render writes the named icon as a 1em SVG.
+// Render writes the named icon as a decorative 1em SVG with aria-hidden.
 // An unknown name returns an error without writing anything.
 func (s *Set) Render(w io.Writer, name string) error {
+	return s.render(w, name, decorative)
+}
+
+// Titled labels the named icon with aria-label for icon-only controls.
+// An empty title falls back to the decorative [Set.Render] output.
+func (s *Set) Titled(name, title string) templ.Component {
+	return templ.ComponentFunc(func(_ context.Context, w io.Writer) error {
+		if title == "" {
+			return s.Render(w, name)
+		}
+		return s.render(w, name, fmt.Sprintf(` role="img" aria-label="%s" focusable="false"`, html.EscapeString(title)))
+	})
+}
+
+func (s *Set) render(w io.Writer, name, a11y string) error {
 	g, ok := s.glyphs[name]
 	if !ok {
 		return fmt.Errorf("glyph: no icon %q", name)
 	}
-	_, err := io.WriteString(w, g.markup)
+	_, err := io.WriteString(w, g.open+a11y+g.body)
 	return err
 }
 

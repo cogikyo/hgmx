@@ -1029,6 +1029,12 @@ If the download fails offline, run `go mod download github.com/cogikyo/hgmx` wit
 `icons.go`, `tags.json` and the per-file SHA-256 lock `icons.sum` are generated.
 Import the site's `views/icons` package for templ components and pass its `Set` to `glyph.New`.
 
+**Icons are decorative by default.**
+`@icons.Menu` renders with `aria-hidden="true"`, so screen readers use the visible label next to it.
+In an icon-only link or button, name the icon with `@icons.Set.Titled(string(icons.X), "Close")`, or `@icons.X.Titled("Close")` with the full catalog.
+It replaces `aria-hidden` with `role="img"` and `aria-label`; an empty title stays decorative.
+The label sits on the root because a `<title>` child would reach animations that select `:scope > *`.
+
 Run `go tool hgmx icons sync` after editing the list; it preserves local edits and keeps existing copies at their locked catalog version.
 Run `go tool hgmx icons update` after bumping hgmx to refresh unedited copies and report conflicts.
 Use `update --rename` to follow catalog renames in the list and filenames, then change Go references to the new constants.
