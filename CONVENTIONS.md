@@ -112,6 +112,7 @@ This spelling was verified with htmx 4.0.0 in Chromium and Firefox; WebKit is un
   - Morph strips classes and inline styles that JS set.
 - **Persistent elements outside `#main`** keep their DOM node and JS state across clicks, Back and Forward.
   - Examples are a nav controller, Motion state, or a background canvas.
+  - The page ground stays out of the boosted layout; see [Shared UI](#hgmx-shared-ui).
 - **Validation and 404 pages use the full layout.** htmx 4 selects their `#main` as on success.
   - Recovery serves fixed `InternalError` HTML for a 500; hgmx's default has no nav.
   - A boosted 500 leaves the previous page marked in the nav; this is accepted.
@@ -954,9 +955,13 @@ The profile's `color` section sets the `--ui-*` properties the shared UI reads a
 The house sets the ground's colours as exact values, which outrank `color.names`, so a site changes `ground-wash`, `ground-ember` or `ground-grain` only under `color.exact`.
 The scaffold's `views/profile.json` sets `color.seed` because `colors.css` is generated from the same seed, so change the two together.
 
-**The ground paints only where a page places it.**
-Unless `ground.recipe` is `none`, `profile.css` paints each `data-ui="ground"` element as a fixed layer behind the page.
-Place one empty element with that attribute on each page that shows the ground; the scaffold places none.
+**The ground belongs only to the signed-out layout.**
+Unless `ground.recipe` is `none`, `profile.css` paints each `data-ui="ground"` element as a fixed layer behind the page; the scaffold places none.
+Give the site an unboosted layout for signed-out pages, and have `Host.Layout` choose it when no one is signed in.
+Put one empty element with that attribute directly under its `<body>`, outside `#main`; the boosted signed-in layout has none.
+Auth loads sign-in as a full page from any htmx request, so no boosted swap carries the ground onto or off a page.
+Don't put it inside a boosted `#main`: a swap between sign-in pages replaces it, and the old snapshot can flash during the view transition.
+The `lab` recipe has no animation, so the full load between sign-in pages doesn't visibly restart it; an animated layer the site adds, such as a canvas, restarts on each load.
 
 **Tailwind reads the roles through `roles.css`.**
 `go tool hgmx gen` writes `views/static/css/roles.css`, which the site commits and `main.css` must import with `@import "./roles.css";`.
