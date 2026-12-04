@@ -88,12 +88,13 @@ func revokeCodes(tx *gorm.DB, u User) error {
 	return tx.Exec("UPDATE auth_codes SET consumed = ? WHERE (user_id = ? OR email = ? AND email <> '') AND consumed IS NULL", time.Now(), u.ID, u.Email).Error
 }
 
-func throttled(tx *gorm.DB, origin, email string) (bool, error) {
+func throttled(q *gorm.DB, origin, purpose string) (bool, error) {
 	now := time.Now()
 	var n struct{ Minute, Hour int }
-	err := tx.Raw(`SELECT count(*) FILTER (WHERE created > ?) AS minute, count(*) AS hour
-FROM auth_codes WHERE origin = ? AND email = ? AND purpose IN (?, ?) AND created > ?`,
-		now.Add(-time.Minute), origin, email, signin, verify, now.Add(-time.Hour)).Scan(&n).Error
+	err := q.Table("auth_codes").
+		Select("count(*) FILTER (WHERE created > ?) AS minute, count(*) AS hour", now.Add(-time.Minute)).
+		Where("origin = ? AND purpose = ? AND created > ?", origin, purpose, now.Add(-time.Hour)).
+		Scan(&n).Error
 	return n.Minute >= sendsPerMinute || n.Hour >= sendsPerHour, err
 }
 
@@ -108,7 +109,7 @@ func (a *Auth) issueCode(ctx context.Context, h *host, email string, compose fun
 		if err := lock(tx, email); err != nil {
 			return err
 		}
-		limited, err := throttled(tx, h.origin, email)
+		limited, err := throttled(tx.Where("email = ?", email), h.origin, signin)
 		if err != nil {
 			return err
 		}

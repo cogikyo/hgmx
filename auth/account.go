@@ -292,7 +292,7 @@ func newEmail(raw, current string) (string, error) {
 func (a *Auth) issueVerify(ctx context.Context, k caller, user pg.ID, to string) error {
 	h := k.host
 	var link string
-	var taken bool
+	var deliver bool
 	db := a.db.WithContext(ctx)
 	if err := a.sweep(db); err != nil {
 		return err
@@ -311,18 +311,29 @@ func (a *Auth) issueVerify(ctx context.Context, k caller, user pg.ID, to string)
 		if !cur.recent() {
 			return errRecent
 		}
-		limited, err := throttled(tx, h.origin, to)
+		limited, err := throttled(tx.Where("user_id = ?", user), h.origin, verify)
 		if err != nil {
 			return err
 		}
 		if limited {
 			return errTooSoon
 		}
+		flooded, err := throttled(tx.Where("email = ?", to), h.origin, verify)
+		if err != nil {
+			return err
+		}
+		var taken bool
 		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM auth_users WHERE email = ?)", to).Scan(&taken).Error; err != nil {
 			return err
 		}
+		deliver = !taken && !flooded
+		c := code{Origin: h.origin, Email: to, Purpose: verify, SessionID: &cur.id, UserID: &user}
+		if !deliver {
+			now := time.Now()
+			c.Email, c.Consumed = "", &now
+		}
 		secret := rand.Text()
-		c, err := newCode(tx, a.key, code{Origin: h.origin, Email: to, Purpose: verify, SessionID: &cur.id}, secret, linkLife)
+		c, err = newCode(tx, a.key, c, secret, linkLife)
 		link = c.ID.String() + "." + secret
 		return err
 	})
@@ -331,7 +342,7 @@ func (a *Auth) issueVerify(ctx context.Context, k caller, user pg.ID, to string)
 	}
 	// Compose unconditionally so timing does not reveal whether the address is taken.
 	m := a.verifyMail(ctx, to, h.origin+confirmPath+"#"+link)
-	if !taken {
+	if deliver {
 		a.notify(m)
 	}
 	return nil

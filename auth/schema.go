@@ -252,7 +252,7 @@ func sweep(db *gorm.DB, library string) error {
 		sql  string
 		args []any
 	}{
-		// Keep even consumed codes for 25 hours of per-address rate accounting.
+		// Keep even consumed codes for 25 hours: rate accounting counts sign-in codes per address and email changes per account.
 		{"DELETE FROM auth_codes WHERE id IN (SELECT id FROM auth_codes WHERE created < ? FOR UPDATE SKIP LOCKED)", []any{now.Add(-retention)}},
 		{"DELETE FROM auth_ceremonies WHERE id IN (SELECT id FROM auth_ceremonies WHERE expires <= ? OR library <> ? FOR UPDATE SKIP LOCKED)", []any{now, library}},
 		{"DELETE FROM auth_flows WHERE id IN (SELECT id FROM auth_flows WHERE expires <= ? FOR UPDATE SKIP LOCKED)", []any{now}},

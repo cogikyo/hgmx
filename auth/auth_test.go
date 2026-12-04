@@ -1,11 +1,16 @@
 package auth
 
 import (
+	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +20,7 @@ import (
 	"github.com/go-webauthn/webauthn/webauthn"
 	"gorm.io/gorm"
 
+	"github.com/cogikyo/hgmx/mail"
 	"github.com/cogikyo/hgmx/migrate"
 	"github.com/cogikyo/hgmx/pg"
 	"github.com/cogikyo/hgmx/pg/pgtest"
@@ -533,21 +539,119 @@ func TestChangeEmailThrottleHidesTakenAddress(t *testing.T) {
 	if _, err := createUser(a.db, "taken@example.com"); err != nil {
 		t.Fatal(err)
 	}
-	u, err := createUser(a.db, "me@example.com")
-	if err != nil {
-		t.Fatal(err)
-	}
-	token, err := startSession(a.db, caller{host: h}, u.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	c := caller{host: h, token: token}
 	for _, to := range []string{"taken@example.com", "free@example.com"} {
+		u, err := createUser(a.db, "for-"+to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		token, err := startSession(a.db, caller{host: h}, u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := caller{host: h, token: token}
 		if err := a.issueVerify(t.Context(), c, u.ID, to); err != nil {
 			t.Fatalf("first change to %s: %v", to, err)
 		}
 		if err := a.issueVerify(t.Context(), c, u.ID, to); !errors.Is(err, errTooSoon) {
 			t.Fatalf("second change to %s: %v, want errTooSoon", to, err)
 		}
+	}
+}
+
+type inbox chan mail.Message
+
+func (b inbox) Send(_ context.Context, m mail.Message) error {
+	b <- m
+	return nil
+}
+
+var (
+	shownNotice = regexp.MustCompile(`role="status">([^<]*)<`)
+	shownAlert  = regexp.MustCompile(`role="alert" data-auth-problem>([^<]*)<`)
+	mailedPin   = regexp.MustCompile(`sign-in code is ([0-9]{6})\.`)
+)
+
+func TestTakenEmailChangeSparesOwnerCodes(t *testing.T) {
+	const victim = "victim@example.com"
+	a := setup(t)
+	box := make(inbox, 64)
+	q := mail.NewQueue(box, 64, slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { q.Close(context.Background()) })
+	a.mail = q
+	at(a, apex).mode = Invite
+	if _, err := createUser(a.db, victim); err != nil {
+		t.Fatal(err)
+	}
+	post := func(path, form string, cookie *http.Cookie) (int, string) {
+		mux := http.NewServeMux()
+		a.Mount(mux)
+		r := httptest.NewRequest("POST", path, strings.NewReader(form))
+		r.Host = "example.com"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if cookie != nil {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	shown := func(body string, re *regexp.Regexp) string {
+		if m := re.FindStringSubmatch(body); m != nil {
+			return m[1]
+		}
+		return ""
+	}
+	change := func(from, to string) []string {
+		u, err := createUser(a.db, from)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cookie := signedIn(t, a, apex, u.ID)
+		var seen []string
+		for range 3 {
+			status, body := post("/auth/account/email", url.Values{"email": {to}}.Encode(), cookie)
+			got := fmt.Sprintf("%d notice=%q alert=%q", status, shown(body, shownNotice), shown(body, shownAlert))
+			seen = append(seen, strings.ReplaceAll(got, to, "TO"))
+		}
+		return seen
+	}
+
+	taken := change("a@example.com", victim)
+	free := change("b@example.com", "free@example.com")
+	for i := range taken {
+		if taken[i] != free[i] {
+			t.Errorf("change %d: taken address got %s, free address got %s", i+1, taken[i], free[i])
+		}
+	}
+	for _, to := range []string{victim, "free@example.com"} {
+		if status, _ := post("/auth/code", url.Values{"email": {to}}.Encode(), nil); status != http.StatusOK {
+			t.Errorf("sign-in code request for %s after the changes: status %d, want 200", to, status)
+		}
+	}
+
+	var before []string
+	receive := func() mail.Message {
+		select {
+		case m := <-box:
+			return m
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no sign-in code mailed to %s; mailed %v first", victim, before)
+			return mail.Message{}
+		}
+	}
+	m := receive()
+	for ; m.To != victim; m = receive() {
+		before = append(before, m.To)
+	}
+	if len(before) != 1 || before[0] != "free@example.com" {
+		t.Errorf("mailed %v before the sign-in code, want one message to free@example.com", before)
+	}
+	pin := mailedPin.FindStringSubmatch(m.Text)
+	if pin == nil {
+		t.Fatalf("no code in the mail to %s: %q", victim, m.Text)
+	}
+	form := url.Values{"email": {victim}, "code": {pin[1]}}.Encode()
+	if status, body := post("/auth/code/verify", form, nil); status != http.StatusSeeOther {
+		t.Errorf("owner's mailed code: status %d, alert %q; want 303", status, shown(body, shownAlert))
 	}
 }
