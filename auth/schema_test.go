@@ -20,13 +20,21 @@ var ddl = regexp.MustCompile(`(?i)^\s*(CREATE|ALTER|DROP|COMMENT)\b`)
 
 type recorder struct {
 	logger.Interface
-	ddl []string
+	ddl  []string
+	mark int
 }
 
 func (r *recorder) LogMode(logger.LogLevel) logger.Interface { return r }
 
+// Trace keeps DDL that takes effect: Up rolls back the DDL of its model comparison.
 func (r *recorder) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
-	if sql, _ := fc(); ddl.MatchString(sql) {
+	sql, _ := fc()
+	switch {
+	case strings.HasPrefix(sql, "SAVEPOINT "):
+		r.mark = len(r.ddl)
+	case strings.HasPrefix(sql, "ROLLBACK TO SAVEPOINT "):
+		r.ddl = r.ddl[:r.mark]
+	case ddl.MatchString(sql):
 		r.ddl = append(r.ddl, sql)
 	}
 }

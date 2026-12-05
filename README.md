@@ -29,7 +29,7 @@ The scaffold serves Home, About and a full-page 404 without Postgres, using syst
 Set `PGHOST`, `PGDATABASE` and `PGUSER` for the database and `OTEL_*` for telemetry.
 Serving never migrates; register `migrate.Run` with `cli.Dispatch` as described in [Migrations](CONVENTIONS.md#migrations).
 In production, only kiln's migrate phase runs `migrate up`; read [the deploy contract](CONVENTIONS.md#deploy-contract) before switching.
-A site switches to `Run` once that phase is live, and a site with its own models also needs a restore drill first; see [the switch rule](CONVENTIONS.md#gorm-no-automigrate).
+A site switches to `Run` once that phase is live, and a site with its own models also needs this hgmx version or later; see [the switch rule](CONVENTIONS.md#gorm-no-automigrate).
 
 ## Site Commands
 

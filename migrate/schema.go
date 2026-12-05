@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/pressly/goose/v3/lock"
@@ -64,6 +65,7 @@ func Run(schemas ...Schema) cli.Command {
 // The second runs pre SQL, AutoMigrate and post SQL.
 // On existing tables, AutoMigrate may only add nullable columns and non-unique indexes.
 // Up refuses any other change and rolls the second back.
+// It also refuses when a table differs from what its models define, since AutoMigrate skips some changes.
 // Init files run on every up and must be idempotent and transactional.
 func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err error) {
 	files := make([]phases, len(schemas))
@@ -82,6 +84,10 @@ func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err 
 	}
 	if os.Getenv("PGDATABASE") == "" {
 		return errors.New("PGDATABASE is unset; refusing to migrate the default database")
+	}
+	kept, err := parse(db, schemas)
+	if err != nil {
+		return err
 	}
 
 	err = db.Session(&gorm.Session{Context: ctx, NewDB: true}).Connection(func(conn *gorm.DB) (err error) {
@@ -157,6 +163,20 @@ func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err 
 					return err
 				}
 			}
+			if !slices.ContainsFunc(schemas, func(s Schema) bool { return len(s.Models) > 0 }) {
+				return nil
+			}
+			want, err := build(tx, schemas, kept)
+			if err != nil {
+				return fmt.Errorf("model comparison: %w", err)
+			}
+			live, err := snapshot(tx)
+			if err != nil {
+				return fmt.Errorf("model comparison: catalog: %w", err)
+			}
+			if drift := live.drift(want); len(drift) > 0 {
+				return fmt.Errorf("tables differ from their models; change the table in init/pre SQL or the model's tags, or tag a field gorm:\"-:migration\" so Up ignores its column:\n\t%s", strings.Join(drift, "\n\t"))
+			}
 			return nil
 		})
 	})
@@ -167,6 +187,70 @@ func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err 
 		fmt.Fprintf(out, "up %s (%d models, %d init files)\n", s.Name, len(s.Models), len(files[i].pre)+len(files[i].post))
 	}
 	return nil
+}
+
+// parse refuses schema-qualified table names and returns the table and column of each field tagged -:migration.
+// It runs before the first AutoMigrate because parsing a has-many parent adds the foreign key
+// to its child's model, and an earlier schema may register that child.
+func parse(db *gorm.DB, schemas []Schema) (map[[2]string]bool, error) {
+	kept := map[[2]string]bool{}
+	for _, s := range schemas {
+		for _, model := range s.Models {
+			stmt := &gorm.Statement{DB: db}
+			if err := stmt.Parse(model); err != nil {
+				return nil, fmt.Errorf("schema %s: models: %w", s.Name, err)
+			}
+			tables := []string{stmt.Schema.Table}
+			for _, rel := range stmt.Schema.Relationships.Many2Many {
+				tables = append(tables, rel.JoinTable.Table)
+			}
+			for _, table := range tables {
+				if strings.Contains(table, ".") {
+					return nil, fmt.Errorf("schema %s: model %s: table %s names a schema; table names carry no schema", s.Name, stmt.Schema.ModelType, table)
+				}
+			}
+			for _, f := range stmt.Schema.Fields {
+				if f.IgnoreMigration {
+					kept[[2]string{stmt.Schema.Table, f.DBName}] = true
+				}
+			}
+		}
+	}
+	return kept, nil
+}
+
+const scratch = "hgmx_models"
+
+// build AutoMigrates every schema's models into an empty scratch schema, reads it and rolls it back.
+func build(tx *gorm.DB, schemas []Schema, kept map[[2]string]bool) (models, error) {
+	m := models{schema: map[string]string{}, kept: kept}
+	if err := tx.Exec("SAVEPOINT " + scratch).Error; err != nil {
+		return m, err
+	}
+	if err := tx.Exec("CREATE SCHEMA " + scratch).Error; err != nil {
+		return m, err
+	}
+	// Until the rollback the scratch schema leads the path: AutoMigrate finds no tables and
+	// creates them there, snapshot reads them, and enums still resolve from the live schema.
+	if err := tx.Exec("SELECT set_config('search_path', ? || ', ' || current_setting('search_path'), true)", scratch).Error; err != nil {
+		return m, err
+	}
+	for _, s := range schemas {
+		if err := tx.AutoMigrate(s.Models...); err != nil {
+			return m, fmt.Errorf("schema %s: models: %w", s.Name, err)
+		}
+		c, err := snapshot(tx)
+		if err != nil {
+			return m, fmt.Errorf("schema %s: catalog: %w", s.Name, err)
+		}
+		for table := range c {
+			if _, ok := m.schema[table]; !ok {
+				m.schema[table] = s.Name
+			}
+		}
+		m.catalog = c
+	}
+	return m, tx.Exec("ROLLBACK TO SAVEPOINT " + scratch).Error
 }
 
 func read(fsys fs.FS) (phases, error) {

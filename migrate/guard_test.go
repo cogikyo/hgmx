@@ -5,7 +5,9 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/cogikyo/hgmx/migrate"
 )
@@ -125,6 +127,62 @@ type thingOwned struct {
 	Note    string
 }
 
+type thingNoteNotNull struct {
+	ID      int64
+	Name    string `gorm:"type:varchar(20);not null;unique"`
+	Qty     int    `gorm:"not null;default:1"`
+	OwnerID string
+	Note    string `gorm:"not null"`
+}
+
+type thingNoteDefault struct {
+	ID      int64
+	Name    string `gorm:"type:varchar(20);not null;unique"`
+	Qty     int    `gorm:"not null;default:1"`
+	OwnerID string
+	Note    string `gorm:"default:''"`
+}
+
+type thingNoNote struct {
+	ID      int64
+	Name    string `gorm:"type:varchar(20);not null;unique"`
+	Qty     int    `gorm:"not null;default:1"`
+	OwnerID string
+}
+
+type thingNoteKept struct {
+	ID      int64
+	Name    string `gorm:"type:varchar(20);not null;unique"`
+	Qty     int    `gorm:"not null;default:1"`
+	OwnerID string
+	Note    string `gorm:"-:migration"`
+}
+
+type thingIndexNote struct {
+	ID      int64
+	Name    string `gorm:"type:varchar(20);not null;unique"`
+	Qty     int    `gorm:"not null;default:1"`
+	OwnerID string
+	Note    string `gorm:"index:things_idx"`
+}
+
+type thingIndexOwner struct {
+	ID      int64
+	Name    string `gorm:"type:varchar(20);not null;unique"`
+	Qty     int    `gorm:"not null;default:1"`
+	OwnerID string `gorm:"index:things_idx"`
+	Note    string
+}
+
+type thingOwnedSetNull struct {
+	ID      int64
+	Name    string `gorm:"type:varchar(20);not null;unique"`
+	Qty     int    `gorm:"not null;default:1"`
+	OwnerID string
+	Owner   *owner `gorm:"constraint:OnDelete:SET NULL"`
+	Note    string
+}
+
 func (thing) TableName() string                { return "things" }
 func (thingNameNullable) TableName() string    { return "things" }
 func (thingNoteRequired) TableName() string    { return "things" }
@@ -139,6 +197,13 @@ func (thingNoteUnique) TableName() string      { return "things" }
 func (thingNoteUniqueIndex) TableName() string { return "things" }
 func (thingNoteIndex) TableName() string       { return "things" }
 func (thingOwned) TableName() string           { return "things" }
+func (thingNoteNotNull) TableName() string     { return "things" }
+func (thingNoteDefault) TableName() string     { return "things" }
+func (thingNoNote) TableName() string          { return "things" }
+func (thingNoteKept) TableName() string        { return "things" }
+func (thingIndexNote) TableName() string       { return "things" }
+func (thingIndexOwner) TableName() string      { return "things" }
+func (thingOwnedSetNull) TableName() string    { return "things" }
 
 type rich struct {
 	ID      int64
@@ -205,7 +270,7 @@ func TestGuard(t *testing.T) {
 			refused: "things: changes column name from character varying(20) NOT NULL to character varying(20)",
 		},
 		{
-			name:    "not null added",
+			name:    "not null and default added",
 			was:     base,
 			now:     []migrate.Schema{site("", &owner{}, &thingNoteRequired{})},
 			refused: "things: changes column note from text to text NOT NULL DEFAULT '-'::text",
@@ -250,13 +315,55 @@ func TestGuard(t *testing.T) {
 			name:    "new unique index",
 			was:     base,
 			now:     []migrate.Schema{site("", &owner{}, &thingNoteUniqueIndex{})},
-			refused: "things: adds index things_note_idx CREATE UNIQUE INDEX things_note_idx ON public.things USING btree (note)",
+			refused: "things: adds index things_note_idx CREATE UNIQUE INDEX things_note_idx ON things USING btree (note)",
 		},
 		{
 			name:    "new foreign key",
 			was:     base,
 			now:     []migrate.Schema{site("", &owner{}, &thingOwned{})},
 			refused: "things: adds constraint things_owner_id_fkey FOREIGN KEY (owner_id) REFERENCES owners(id) ON DELETE CASCADE",
+		},
+		{
+			name:    "not null added",
+			was:     base,
+			now:     []migrate.Schema{site("", &owner{}, &thingNoteNotNull{})},
+			refused: "schema site: things: column note is text, model has text NOT NULL",
+		},
+		{
+			name:    "empty default added",
+			was:     base,
+			now:     []migrate.Schema{site("", &owner{}, &thingNoteDefault{})},
+			refused: "schema site: things: column note is text, model has text DEFAULT ''::text",
+		},
+		{
+			name:    "check changed under its name",
+			was:     []migrate.Schema{site("", &owner{}, &thingQtyPositive{})},
+			now:     []migrate.Schema{site("", &owner{}, &thingQtyAboveOne{})},
+			refused: "schema site: things: constraint things_qty_check is CHECK ((qty > 0)), model has CHECK ((qty > 1))",
+		},
+		{
+			name:    "index changed under its name",
+			was:     []migrate.Schema{site("", &owner{}, &thingIndexNote{})},
+			now:     []migrate.Schema{site("", &owner{}, &thingIndexOwner{})},
+			refused: "schema site: things: index things_idx is CREATE INDEX things_idx ON things USING btree (note), model has CREATE INDEX things_idx ON things USING btree (owner_id)",
+		},
+		{
+			name:    "field removed",
+			was:     base,
+			now:     []migrate.Schema{site("", &owner{}, &thingNoNote{})},
+			refused: "schema site: things: column note is text, model has no such field",
+		},
+		{
+			name:    "foreign key action changed under its name",
+			was:     []migrate.Schema{site("", &owner{}, &thingOwned{})},
+			now:     []migrate.Schema{site("", &owner{}, &thingOwnedSetNull{})},
+			refused: "schema site: things: constraint things_owner_id_fkey is FOREIGN KEY (owner_id) REFERENCES owners(id) ON DELETE CASCADE, model has FOREIGN KEY (owner_id) REFERENCES owners(id) ON DELETE SET NULL",
+		},
+		{
+			name: "column kept by a -:migration field",
+			was:  base,
+			now:  []migrate.Schema{site("", &owner{}, &thingNoteKept{})},
+			has:  "column things.note text",
 		},
 		{
 			name: "new table with every constraint kind",
@@ -337,6 +444,69 @@ func TestGuard(t *testing.T) {
 			}
 			if lines := schemaLines(t, db); !slices.Contains(lines, tc.has) {
 				t.Errorf("catalog lacks %q:\n%s", tc.has, strings.Join(lines, "\n"))
+			}
+		})
+	}
+}
+
+type child struct {
+	ID       int64
+	ParentID int64
+}
+
+type parent struct {
+	ID       int64
+	Children []child `gorm:"constraint:OnDelete:CASCADE"`
+}
+
+func TestParentAfterChild(t *testing.T) {
+	db := open(t)
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemas := []migrate.Schema{{Name: "a", Models: []any{&child{}}}, {Name: "b", Models: []any{&parent{}}}}
+	var r *recorder
+	for _, run := range []string{"first up", "rerun"} {
+		// Each deploy is a new process, so no model is parsed before Up.
+		r = &recorder{Interface: logger.Discard}
+		fresh, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{NamingStrategy: db.NamingStrategy, Logger: r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := up(t, fresh, schemas...); err != nil {
+			t.Fatalf("%s: %v", run, err)
+		}
+	}
+	if len(r.ddl) > 0 {
+		t.Errorf("rerun issued %q", r.ddl)
+	}
+	const fk = "constraint children.children_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES parents(id) ON DELETE CASCADE"
+	if lines := schemaLines(t, db); !slices.Contains(lines, fk) {
+		t.Errorf("catalog lacks %q:\n%s", fk, strings.Join(lines, "\n"))
+	}
+}
+
+type qualified struct{ ID int64 }
+
+func (qualified) TableName() string { return "other.things" }
+
+type qualifiedJoin struct {
+	ID     int64
+	Owners []owner `gorm:"many2many:other.thing_owners"`
+}
+
+func TestQualifiedTable(t *testing.T) {
+	for table, model := range map[string]any{"other.things": &qualified{}, "other.thing_owners": &qualifiedJoin{}} {
+		t.Run(table, func(t *testing.T) {
+			r := &recorder{Interface: logger.Discard}
+			db := open(t).Session(&gorm.Session{Logger: r})
+			err := up(t, db, migrate.Schema{Name: "site", Enums: kinds("a"), Models: []any{model}})
+			if err == nil || !strings.Contains(err.Error(), "table "+table) || !strings.Contains(err.Error(), "carry no schema") {
+				t.Fatalf("up: err %v, want %s refused", err, table)
+			}
+			if len(r.ddl) > 0 {
+				t.Errorf("refused up issued %q", r.ddl)
 			}
 		})
 	}

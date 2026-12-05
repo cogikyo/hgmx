@@ -581,7 +581,7 @@ The check exempts test files.
 GORM models and tags define the target schema; `Run` supplies the lock, enum phase and init files.
 
 **A production site whose schemas all come from hgmx, such as `auth.Schema`, may switch to `Run` once KILN says its migrate phase is live; hgmx.dev moves first.**
-A site with its own models switches only on this hgmx version or later, after a restore drill: run `up` on a restored copy of its production database and compare the schema.
+A site with its own models switches only on this hgmx version or later, where `up` refuses a database whose tables differ from the models, including differences older than the switch.
 Until then, existing sites stay on the old path.
 Auth's schema stays frozen until the legacy path is removed.
 
@@ -608,12 +608,16 @@ One connection holds an advisory lock across both transactions:
 2. **Apply schemas** in slice order in a second transaction.
    - Run each schema's pre files, AutoMigrate its models, then run its post files.
    - Refuse the transaction if AutoMigrate changed an existing table beyond the additions in [Model Changes](#model-changes).
+   - After the last post file, refuse the transaction if any table differs from its model.
 
 Each transaction sets a 5-second `lock_timeout`.
 With transactional init SQL, a refused or failed second transaction rolls back its schema and SQL changes, but the enum labels remain committed.
 Init files are not migration history: **every file runs on every `up`**, in filename order within its phase, so SQL must be idempotent.
 Init SQL runs inside the second transaction: no `CONCURRENTLY`, `COMMIT` or `ROLLBACK`.
 A file that commits can persist changes before `Run` reports the violation.
+Init files must leave `search_path` alone.
+Model table names carry no schema; `Up` refuses a schema-qualified name before any DDL.
+The site's database role needs `CREATE` on its database, because `Up` creates and rolls back a scratch schema named `hgmx_models`; that name is reserved.
 
 ### Model Changes
 
@@ -626,10 +630,13 @@ For a changed CHECK, index or foreign key, the pre file makes the whole change: 
 AutoMigrate cannot add it back, since `Up` refuses new constraints and unique indexes on an existing table.
 Use `ALTER TABLE IF EXISTS` so the file does nothing before the table exists.
 A drop or rename also needs a pre file to remove the old shape; preserve any data needed for a rename before dropping it.
+A pre file that renames a table must also rename its primary key, owned sequence and every other name the naming strategy derives from the table; otherwise the model comparison refuses.
 Delete the fix-up file once every database has crossed the change.
 
-`Up` sees only the changes AutoMigrate makes, and GORM silently skips some model changes, such as `not null` added to an existing column or `default:''` on a column without a default.
-A restore drill must check nullability and defaults explicitly.
+GORM silently skips some model changes, such as `not null` added to an existing column or a CHECK changed under the same name.
+So `Up` also builds the models in a scratch schema and refuses unless each column, constraint and index they define exists live with the same definition, and each live column has a model field.
+Constraints and indexes that only init SQL defines pass, and so does a column whose field is tagged `-:migration`.
+The refusal names the schema, table, object and both definitions; change the table in an `init/pre` file or change the model's tags.
 
 GORM's generated names follow Postgres defaults: `<table>_<cols>_key`, `_check`, `_fkey` and `_idx`.
 Explicit tag names still take precedence.
@@ -640,8 +647,8 @@ Until cutover, keep applied steps unchanged and independent of live models; thei
 
 ### Models Over an Existing Schema
 
-A model can adopt a table that a pre file created with `CREATE TABLE IF NOT EXISTS`, when the columns and constraint names match the model's tags; the first `up` and every rerun pass.
-Init files fall outside the comparison, so an earlier schema's post file may alter an object, and the next schema's comparison starts from the result.
+A model can adopt a table that a pre file created with `CREATE TABLE IF NOT EXISTS`, when its columns, constraints and indexes match the model's definitions; the first `up` and every rerun pass.
+Init files fall outside the AutoMigrate comparison, so an earlier schema's post file may add a constraint or index, and the next schema's comparison starts from the result.
 
 ### Deploy Contract
 
