@@ -66,7 +66,7 @@ Do not edit managed copies: the `hgmx-skills` check reports drift, and sync stop
 
 `auth` provides per-site passwordless accounts with passkeys, email codes and revocable sessions.
 See the [package docs](https://pkg.go.dev/github.com/cogikyo/hgmx/auth) for migration setup, `Config`, modes and styling hooks.
-Use `auth.ParseEmails(list)` to prepare addresses for `Host.Allow`; it normalises a comma-separated list, skips blanks and rejects invalid entries.
+Use `auth.ParseOwners(list)` for `Host.Owners`, which admits only the listed emails; it normalises a comma-separated list, skips blanks, rejects invalid entries and needs at least one.
 
 Build the SMTP sender with `mail.FromEnv(password)`, passing the value read through a handle declared from `mail.PasswordCredential`.
 It returns `mail.ErrNoSMTP` when all settings are empty; the site chooses whether to allow a fallback.

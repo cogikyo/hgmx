@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/a-h/templ"
@@ -17,18 +18,40 @@ type Host struct {
 	Origin string
 	Mode   Mode
 	// Allow gates sign-in, CLI links, account changes, User and Require.
-	// A nil Allow admits every user.
+	// A nil Allow admits every user unless Owners is set.
 	Allow func(User) bool
+	// Owners, when set, is the Allow: it admits only these emails.
+	// Set Owners or Allow, not both; [Config.Enroll] serves only Owners.
+	Owners Owners
 	// Layout wraps auth's page root in a full document; required by New.
 	Layout func(r *http.Request, title string, body templ.Component) templ.Component
 	Views  Views
 	Apps   []App // Native clients bound to this host's API origin.
 }
 
+// Owners lists the emails a private host admits; build it with [ParseOwners].
+type Owners struct{ emails []string }
+
+// ParseOwners reads a comma list of owner emails, such as a site's -owners flag.
+// It normalises each like [User.Email] and needs at least one.
+func ParseOwners(list string) (Owners, error) {
+	emails, err := ParseEmails(list)
+	if err != nil {
+		return Owners{}, err
+	}
+	if len(emails) == 0 {
+		return Owners{}, errors.New("auth: owners needs at least one email")
+	}
+	return Owners{emails}, nil
+}
+
+func (o Owners) has(email string) bool { return email != "" && slices.Contains(o.emails, email) }
+
 type host struct {
 	origin   string
 	mode     Mode
 	allow    func(User) bool
+	owners   Owners
 	layout   func(*http.Request, string, templ.Component) templ.Component
 	views    Views
 	sends    *limiter
@@ -66,10 +89,18 @@ func parseHosts(hs []Host) (map[string]*host, string, error) {
 			return nil, "", fmt.Errorf("auth: host %s is not on %s", origin, rp)
 		}
 		rp = site
+		allow := h.Allow
+		if owners := h.Owners; len(owners.emails) > 0 {
+			if allow != nil {
+				return nil, "", fmt.Errorf("auth: host %s sets both Owners and Allow", origin)
+			}
+			allow = func(u User) bool { return owners.has(u.Email) }
+		}
 		hosts[origin] = &host{
 			origin:   origin,
 			mode:     h.Mode,
-			allow:    h.Allow,
+			allow:    allow,
+			owners:   h.Owners,
 			layout:   h.Layout,
 			views:    h.Views.withDefaults(),
 			sends:    newLimiter(20, time.Hour),

@@ -16,11 +16,11 @@ type Gate struct {
 
 // Private returns the gate for a site only its owners can use.
 // The gate serves the routes [Auth.Mount] registers, so the site does not call Mount.
-// It panics unless every host is Operator with a non-nil Allow and no Google sign-in is configured.
+// It panics unless every host is Operator with Owners or a non-nil Allow and no Google sign-in is configured.
 func (a *Auth) Private() *Gate {
 	for _, h := range a.hosts {
 		if h.mode != Operator || h.allow == nil {
-			panic("auth: Private needs every host in Operator mode with an Allow that admits only the owners; host " + h.origin + " is not")
+			panic("auth: Private needs every host in Operator mode with Owners, or an Allow that admits only the owners; host " + h.origin + " is not")
 		}
 	}
 	if a.google != nil || a.tokens != nil {
