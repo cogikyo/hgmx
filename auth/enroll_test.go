@@ -26,6 +26,46 @@ import (
 	"github.com/cogikyo/hgmx/telemetry"
 )
 
+func TestEnrollKey(t *testing.T) {
+	const lab = "https://lab.example.com"
+	const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+	t.Setenv("HGMX_ENROLL_ORIGIN", lab)
+	seed := make([]byte, ed25519.SeedSize)
+	rand.Read(seed)
+	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)
+	enc := base64.RawURLEncoding.EncodeToString(pub)
+	identity := make([]byte, ed25519.PublicKeySize)
+	identity[0] = 1
+	offCurve := make([]byte, ed25519.PublicKeySize)
+	offCurve[0] = 2
+
+	for name, tc := range map[string]struct {
+		key []byte
+		env string
+		ok  bool
+	}{
+		"derived from a seed":  {key: pub, ok: true},
+		"base64 trailing bits": {env: enc[:42] + string(alphabet[strings.IndexByte(alphabet, enc[42])^1])},
+		"all zero":             {key: make([]byte, ed25519.PublicKeySize)},
+		"identity":             {key: identity},
+		"off curve":            {key: offCurve},
+	} {
+		if tc.env == "" {
+			tc.env = base64.RawURLEncoding.EncodeToString(tc.key)
+		}
+		t.Setenv("HGMX_ENROLL_PUBLIC_KEY", tc.env)
+		if _, err := EnrollFromEnv(); (err == nil) != tc.ok || err != nil && strings.Contains(err.Error(), tc.env) {
+			t.Errorf("%s: EnrollFromEnv = %v, want ok %v without the key", name, err, tc.ok)
+		}
+		if tc.key == nil {
+			continue
+		}
+		if _, err := (&Enroll{Origin: lab, Key: tc.key}).parse(nil); (err == nil) != tc.ok {
+			t.Errorf("%s: parse = %v, want ok %v", name, err, tc.ok)
+		}
+	}
+}
+
 func TestEnrollRefusals(t *testing.T) {
 	const lab = "https://lab.example.com"
 	pub, key, _ := ed25519.GenerateKey(nil)

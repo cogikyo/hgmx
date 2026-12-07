@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	connectrpc.com/connect/v2 v2.0.2
+	filippo.io/edwards25519 v1.2.0
 	github.com/a-h/templ v0.3.1100
 	github.com/alltom/oklab v1.0.0
 	github.com/coreos/go-oidc/v3 v3.21.0

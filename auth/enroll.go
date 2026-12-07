@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"filippo.io/edwards25519"
 	"gorm.io/gorm"
 
 	"github.com/cogikyo/hgmx/clientip"
@@ -63,11 +64,28 @@ func EnrollFromEnv() (*Enroll, error) {
 	case origin == "" || key == "":
 		return nil, fmt.Errorf("auth: set both %s and %s, or neither", enrollOriginEnv, enrollPublicEnv)
 	}
-	pub, err := base64.RawURLEncoding.DecodeString(key)
-	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("auth: %s must be a 32-byte Ed25519 public key in unpadded base64url", enrollPublicEnv)
+	pub, err := base64.RawURLEncoding.Strict().DecodeString(key)
+	if err != nil {
+		return nil, fmt.Errorf("auth: %s must be an Ed25519 public key in canonical unpadded base64url", enrollPublicEnv)
+	}
+	if err := checkKey(pub); err != nil {
+		return nil, fmt.Errorf("auth: %s %w", enrollPublicEnv, err)
 	}
 	return &Enroll{Origin: origin, Key: pub}, nil
+}
+
+func checkKey(pub []byte) error {
+	if len(pub) != ed25519.PublicKeySize {
+		return errors.New("is not a 32-byte Ed25519 public key")
+	}
+	p, err := new(edwards25519.Point).SetBytes(pub)
+	if err != nil || !bytes.Equal(p.Bytes(), pub) {
+		return errors.New("is not a canonical Ed25519 point")
+	}
+	if new(edwards25519.Point).MultByCofactor(p).Equal(edwards25519.NewIdentityPoint()) == 1 {
+		return errors.New("is a small-order Ed25519 point, which accepts forged signatures")
+	}
+	return nil
 }
 
 type enrollment struct {
@@ -85,8 +103,8 @@ func (e *Enroll) parse(hosts map[string]*host) (*enrollment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("auth: Config.Enroll: %w", err)
 	}
-	if len(e.Key) != ed25519.PublicKeySize {
-		return nil, errors.New("auth: Config.Enroll.Key must be an Ed25519 public key")
+	if err := checkKey(e.Key); err != nil {
+		return nil, fmt.Errorf("auth: Config.Enroll.Key %w", err)
 	}
 	for _, h := range hosts {
 		if h.mode != Operator || len(h.owners.emails) == 0 {
@@ -264,7 +282,7 @@ func EnrollerFromEnv(origin string, seed credential.Handle) (*Enroller, error) {
 	if err != nil {
 		return nil, err
 	}
-	b, err := base64.RawURLEncoding.DecodeString(raw)
+	b, err := base64.RawURLEncoding.Strict().DecodeString(raw)
 	if err != nil || len(b) != ed25519.SeedSize {
 		return nil, fmt.Errorf("auth: %s must be a 32-byte Ed25519 seed in unpadded base64url", EnrollCredential.Name)
 	}
