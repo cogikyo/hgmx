@@ -34,7 +34,7 @@ templ signinBody(v SigninView) {
 		</form>
 		<button type="button" class="auth-secondary" data-ui="button" data-variant="secondary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
 	} else {
-		<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
+		<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="login" data-next={ v.Next }>Sign in</button>
 	}
 	if v.Google {
 		<form method="post" action="/auth/google" hx-boost="false">
