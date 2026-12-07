@@ -346,9 +346,24 @@ func main() {
 ### Private Sites
 
 A private site serves only its owners: every route needs a signed-in owner unless the site exempts it.
-Its `auth.Host` uses `Mode: auth.Operator` with an `Allow` that admits only the owners; `auth.ParseEmails` prepares their addresses.
+Its `auth.Host` uses `Mode: auth.Operator` with `Owners` from `auth.ParseOwners`, which admits only the listed emails.
 Leave `Config.Google` and every `App.Google` unset so sign-in stays passkey-only; Operator mode has no sign-up.
-`a.Private()` panics on another mode, a nil `Allow` or any Google config.
+`a.Private()` panics on another mode, a host with neither `Owners` nor `Allow`, or any Google config.
+
+```go
+owners, err := auth.ParseOwners(s.owners)
+if err != nil {
+	return auth.Config{}, fmt.Errorf("-owners: %w", err)
+}
+enroll, err := auth.EnrollFromEnv()
+if err != nil {
+	return auth.Config{}, err
+}
+return auth.Config{
+	Name: "Voice", Key: []byte(key), Enroll: enroll,
+	Hosts: []auth.Host{{Origin: origin, Mode: auth.Operator, Owners: owners, Layout: layout}},
+}, nil
+```
 
 ```go
 g := a.Private()
@@ -371,8 +386,11 @@ handler := server.Site{Version: version, Telemetry: p, Gate: g.Wrap}.Handler(mux
   - It then adds `private` unless `no-store` remains.
   - It drops `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control` and `Surrogate-Control`.
 
-**First sign-in:** run `cogictl auth link <site> <owner>` and scan the QR code it prints.
-The link opens an **Add a passkey** page; add the passkey within 10 minutes of signing in.
+**First sign-in from Lab:** with `Config.Enroll` set, Lab can ask the site for a sign-in link while an owner has no passkey for any RP ID.
+The site answers only Lab's signed calls over the LAN, never through the trusted proxy, and the link expires in 2 minutes.
+
+**First sign-in by QR:** run `cogictl auth link <site> <owner>` and scan the QR code it prints.
+Either link opens an **Add a passkey** page; add the passkey within 10 minutes of signing in.
 After that, the page asks a link-only account to run the link command again.
 Without cogictl, the site's own `auth link` command prints the link; see the [auth package docs](https://pkg.go.dev/github.com/cogikyo/hgmx/auth#hdr-Modes_and_operator_commands).
 
@@ -899,6 +917,12 @@ Ordinary `go tool hgmx check` does not run live provider checks.
   - When unset, the connection's peer address is used instead.
 - **`HGMX_AUTH_KEY`** is the fallback for a handle declared from `auth.KeyCredential`.
   - `$CREDENTIALS_DIRECTORY/auth-key` takes priority; use a per-site key of at least 32 bytes.
+- **`HGMX_ENROLL_ORIGIN` and `HGMX_ENROLL_PUBLIC_KEY`** turn on a private site's `/auth/enroll`; see [Private Sites](#private-sites).
+  - They name the one requester and its Ed25519 public key, unpadded base64url; set both or neither.
+  - `auth.EnrollFromEnv` reads them; a site never holds the requester's private key.
+- **`HGMX_ENROLL_SITES`** lists the requester's targets as `<site origin>=<LAN base URL>`, comma-separated.
+  - `auth.EnrollerFromEnv` reads it with the `enroll-key` credential, declared from `auth.EnrollCredential`.
+  - `$CREDENTIALS_DIRECTORY/enroll-key` takes priority over the `HGMX_ENROLL_KEY` fallback.
 - **`smtp-password`** is read through a handle declared from `mail.PasswordCredential`.
   - `$CREDENTIALS_DIRECTORY/smtp-password` takes priority; if missing, `HGMX_SMTP_PASSWORD` is read instead.
 - **`google-client-secret`** is read through a handle declared from `auth.GoogleCredential` and passed to `auth.Google.ClientSecret`.

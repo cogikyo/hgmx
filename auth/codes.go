@@ -259,9 +259,27 @@ func admitted(err error) error {
 	return err
 }
 
-var errMoved = errors.New("auth: the account's email changed; run the command again")
+var (
+	errMoved = errors.New("auth: the account's email changed; run the command again")
+	errKeyed = errors.New("auth: the owner already has a passkey")
+)
 
-func issueLink(ctx context.Context, db *gorm.DB, key []byte, h *host, email string, want *pg.ID, reset bool) (string, User, error) {
+type linkKind int
+
+const (
+	operatorLink linkKind = iota
+	resetLink
+	enrollLink
+)
+
+func (k linkKind) life() time.Duration {
+	if k == enrollLink {
+		return enrollLife
+	}
+	return linkLife
+}
+
+func issueLink(ctx context.Context, db *gorm.DB, key []byte, h *host, email string, want *pg.ID, kind linkKind) (string, User, error) {
 	secret := rand.Text()
 	var id pg.ID
 	var u User
@@ -294,7 +312,8 @@ func issueLink(ctx context.Context, db *gorm.DB, key []byte, h *host, email stri
 		if !h.admits(u) {
 			return errDenied
 		}
-		if reset {
+		switch kind {
+		case resetLink:
 			for _, q := range []string{"DELETE FROM auth_passkeys WHERE user_id = ?", flowsOf, "DELETE FROM auth_sessions WHERE user_id = ?", "DELETE FROM auth_ceremonies WHERE user_id = ?", "DELETE FROM auth_identities WHERE user_id = ?"} {
 				if err := tx.Exec(q, u.ID).Error; err != nil {
 					return err
@@ -303,8 +322,16 @@ func issueLink(ctx context.Context, db *gorm.DB, key []byte, h *host, email stri
 			if err := revokeCodes(tx, u); err != nil {
 				return err
 			}
+		case enrollLink:
+			ok, err := keyless(tx, u.ID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return errKeyed
+			}
 		}
-		c, err := newCode(tx, key, code{Origin: h.origin, Email: u.Email, Purpose: link, UserID: &u.ID}, secret, linkLife)
+		c, err := newCode(tx, key, code{Origin: h.origin, Email: u.Email, Purpose: link, UserID: &u.ID}, secret, kind.life())
 		id = c.ID
 		return err
 	})

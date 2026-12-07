@@ -275,7 +275,7 @@ func TestResetKillsLink(t *testing.T) {
 	session := g.session(t, u.ID)
 	g.fake.as(fakeClaims{Sub: "s2"})
 	to, flow := g.begin(t, "/auth/account/google", session)
-	if _, _, err := issueLink(t.Context(), g.a.db, g.a.key, at(g.a, apex), email, nil, true); err != nil {
+	if _, _, err := issueLink(t.Context(), g.a.db, g.a.key, at(g.a, apex), email, nil, resetLink); err != nil {
 		t.Fatal(err)
 	}
 	g.finish(t, to, flow, session)

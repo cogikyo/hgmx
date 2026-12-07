@@ -9,6 +9,14 @@ var KeyCredential = credential.Definition{
 	Source:  credential.Generate{Bytes: 32},
 }
 
+// EnrollCredential is the requester's Ed25519 seed for [EnrollerFromEnv]; sites never read it.
+var EnrollCredential = credential.Definition{
+	Name:    "enroll-key",
+	Env:     "HGMX_ENROLL_KEY",
+	Purpose: "Sign requests that start passkey setup for keyless owners of sibling private sites.",
+	Source:  credential.Generate{Bytes: 32},
+}
+
 var GoogleCredential = credential.Definition{
 	Name:    "google-client-secret",
 	Env:     "HGMX_GOOGLE_CLIENT_SECRET",

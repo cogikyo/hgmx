@@ -47,3 +47,27 @@ func TestParseProxyInvalid(t *testing.T) {
 		}
 	}
 }
+
+func TestDirect(t *testing.T) {
+	defer func(proxy netip.Prefix) { trustedNet = proxy }(trustedNet)
+	trustedNet = netip.MustParsePrefix("192.0.2.1/32")
+	for _, tt := range []struct {
+		name, remote, header, value string
+		want                        bool
+	}{
+		{"LAN peer", "192.168.0.105:5", "", "", true},
+		{"trusted proxy peer", "192.0.2.1:1234", "", "", false},
+		{"X-Forwarded-For", "192.168.0.105:5", "X-Forwarded-For", "203.0.113.7", false},
+		{"Forwarded", "192.168.0.105:5", "Forwarded", "for=203.0.113.7", false},
+		{"zoned mapped peer", "[::ffff:192.0.2.99%eth0]:1234", "", "", false},
+	} {
+		r := httptest.NewRequest("POST", "/", nil)
+		r.RemoteAddr = tt.remote
+		if tt.header != "" {
+			r.Header.Set(tt.header, tt.value)
+		}
+		if got := Direct(r); got != tt.want {
+			t.Errorf("%s: Direct = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

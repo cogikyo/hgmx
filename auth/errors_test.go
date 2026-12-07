@@ -24,7 +24,7 @@ func TestEverySentinelHasReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cliOnly := map[string]bool{"errMoved": true}
+	unworded := map[string]bool{"errMoved": true, "errKeyed": true, "ErrNotPending": true}
 	sentinels := map[string]bool{}
 	keys := map[string]bool{}
 	fset := gotoken.NewFileSet()
@@ -60,7 +60,7 @@ func TestEverySentinelHasReason(t *testing.T) {
 		t.Fatalf("found %d sentinels and %d reasons; the scan is broken", len(sentinels), len(keys))
 	}
 	for name := range sentinels {
-		if !keys[name] && !cliOnly[name] {
+		if !keys[name] && !unworded[name] {
 			t.Errorf("%s has no entry in reasons, so neither transport can word it", name)
 		}
 	}

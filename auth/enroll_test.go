@@ -1,0 +1,146 @@
+package auth
+
+import (
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/a-h/templ"
+	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/cogikyo/hgmx/credential"
+	"github.com/cogikyo/hgmx/migrate"
+	"github.com/cogikyo/hgmx/pg"
+	"github.com/cogikyo/hgmx/pg/pgtest"
+	"github.com/cogikyo/hgmx/server"
+	"github.com/cogikyo/hgmx/telemetry"
+)
+
+func TestEnrollRefusals(t *testing.T) {
+	const lab = "https://lab.example.com"
+	pub, key, _ := ed25519.GenerateKey(nil)
+	_, stranger, _ := ed25519.GenerateKey(nil)
+	t.Setenv("HGMX_ENROLL_ORIGIN", lab)
+	t.Setenv("HGMX_ENROLL_PUBLIC_KEY", base64.RawURLEncoding.EncodeToString(pub))
+	t.Setenv("HGMX_ENROLL_KEY", base64.RawURLEncoding.EncodeToString(key.Seed()))
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
+
+	t.Setenv("PGDATABASE", "pgtest")
+	db := pgtest.Open(t)
+	if err := migrate.Command(t.Context(), db, []migrate.Track{Track}, []string{"up"}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	owners, err := ParseOwners("keyless@example.com, Keyed@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enroll, err := EnrollFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := New(db, nil, Config{
+		Name: "Test", Key: []byte(strings.Repeat("k", 32)), Enroll: enroll,
+		Hosts: []Host{{Origin: apex, Owners: owners, Layout: func(_ *http.Request, _ string, body templ.Component) templ.Component { return body }}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := createUser(db, "keyed@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Create(&passkey{ID: []byte("k"), UserID: u.ID, Name: "Passkey 1", Credential: pg.JSON[webauthn.Credential]{V: attested(t, "example.com", "k")}, Created: time.Now()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	site := server.Site{Version: "test", Telemetry: telemetry.Disabled(slog.DiscardHandler), Gate: a.Private().Wrap}.Handler(http.NewServeMux())
+
+	signed := func(k ed25519.PrivateKey, verb, from, to, email string, at time.Time) url.Values {
+		unix, nonce := strconv.FormatInt(at.Unix(), 10), base64.RawURLEncoding.EncodeToString([]byte(rand.Text())[:nonceSize])
+		sig := ed25519.Sign(k, enrollMessage(verb, from, to, email, unix, nonce))
+		return url.Values{"verb": {verb}, "email": {email}, "time": {unix}, "nonce": {nonce}, "sig": {base64.RawURLEncoding.EncodeToString(sig)}}
+	}
+	post := func(form url.Values, proxied bool) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", enrollPath, strings.NewReader(form.Encode()))
+		r.Host = "example.com"
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if proxied {
+			r.Header.Set("CF-Connecting-IP", "203.0.113.7")
+		}
+		w := httptest.NewRecorder()
+		site.ServeHTTP(w, r)
+		return w
+	}
+
+	now := time.Now()
+	unsigned := signed(key, mintVerb, lab, apex, "keyless@example.com", now)
+	unsigned.Del("sig")
+	for name, tc := range map[string]struct {
+		form    url.Values
+		proxied bool
+	}{
+		"unsigned":        {form: unsigned},
+		"bad signature":   {form: signed(stranger, mintVerb, lab, apex, "keyless@example.com", now)},
+		"stale":           {form: signed(key, mintVerb, lab, apex, "keyless@example.com", now.Add(-2*enrollSkew))},
+		"other site":      {form: signed(key, mintVerb, lab, admin, "keyless@example.com", now)},
+		"other requester": {form: signed(key, mintVerb, "https://evil.example.com", apex, "keyless@example.com", now)},
+		"proxied":         {form: signed(key, mintVerb, lab, apex, "keyless@example.com", now), proxied: true},
+	} {
+		if w := post(tc.form, tc.proxied); w.Code != http.StatusForbidden || w.Body.String() != "forbidden\n" {
+			t.Errorf("%s: %d %q, want the uniform 403", name, w.Code, w.Body.String())
+		}
+	}
+
+	srv := httptest.NewServer(site)
+	defer srv.Close()
+	t.Setenv("HGMX_ENROLL_SITES", apex+"="+srv.URL)
+	var secrets credential.Registry
+	e, err := EnrollerFromEnv(lab, secrets.Declare(EnrollCredential, credential.Always, "site"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, email := range []string{"stranger@example.com", "keyed@example.com"} {
+		if pending, err := e.Pending(t.Context(), apex, email); err != nil || pending {
+			t.Errorf("Pending(%s) = %v, %v; want false", email, pending, err)
+		}
+		if _, err := e.Mint(t.Context(), apex, email); !errors.Is(err, ErrNotPending) {
+			t.Errorf("Mint(%s) = %v, want ErrNotPending", email, err)
+		}
+	}
+	if pending, err := e.Pending(t.Context(), apex, "keyless@example.com"); err != nil || !pending {
+		t.Fatalf("Pending(keyless) = %v, %v; want true", pending, err)
+	}
+	link, err := e.Mint(t.Context(), apex, "keyless@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Mint(t.Context(), apex, "keyless@example.com"); err != nil {
+		t.Errorf("second mint in the same second: %v", err)
+	}
+	token := strings.TrimPrefix(link, apex+"/auth/link#")
+	id, _, _ := parseLink(token)
+	var c code
+	if err := db.Take(&c, "id = ?", id).Error; err != nil || c.Expires.Sub(c.Created) != enrollLife {
+		t.Errorf("minted link lives %v (%v), want %v", c.Expires.Sub(c.Created), err, enrollLife)
+	}
+	if got := follow(t, a, token); got != accepted {
+		t.Errorf("minted link: verdict %d, want accepted", got)
+	}
+
+	replay := signed(key, mintVerb, lab, apex, "keyless@example.com", now)
+	if w := post(replay, false); w.Code != http.StatusOK {
+		t.Fatalf("first signed mint: %d %q", w.Code, w.Body.String())
+	}
+	if w := post(replay, false); w.Code != http.StatusForbidden {
+		t.Errorf("replayed mint: %d, want 403", w.Code)
+	}
+}

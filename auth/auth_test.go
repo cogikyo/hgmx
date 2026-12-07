@@ -245,7 +245,7 @@ func TestFinishLoginRequiresOwner(t *testing.T) {
 func TestResetBeatsRedeem(t *testing.T) {
 	a := setup(t)
 	const email = "op@example.com"
-	raw, _, err := issueLink(t.Context(), a.db, a.key, at(a, apex), email, nil, false)
+	raw, _, err := issueLink(t.Context(), a.db, a.key, at(a, apex), email, nil, operatorLink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,7 +300,7 @@ func TestResetBeatsRedeem(t *testing.T) {
 
 func TestRedeemSweepsOnlyAfterSpend(t *testing.T) {
 	a := setup(t)
-	raw, u, err := issueLink(t.Context(), a.db, a.key, at(a, apex), "op@example.com", nil, false)
+	raw, u, err := issueLink(t.Context(), a.db, a.key, at(a, apex), "op@example.com", nil, operatorLink)
 	if err != nil {
 		t.Fatal(err)
 	}

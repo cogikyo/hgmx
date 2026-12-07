@@ -2,6 +2,7 @@
 package clientip
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -48,12 +49,8 @@ func parseProxy(s string) (netip.Prefix, error) {
 // It accepts CF-Connecting-IP only from peers inside HGMX_TRUSTED_PROXY, an IP or CIDR.
 // That setting is read once at package initialization; an invalid value panics.
 func From(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	peer, err := netip.ParseAddr(host)
-	if err != nil || !trustedNet.IsValid() || !trustedNet.Contains(peer.Unmap()) {
+	host, peer, err := peerOf(r)
+	if err != nil || !trusted(peer) {
 		return host
 	}
 	ip, err := netip.ParseAddr(r.Header.Get("CF-Connecting-IP"))
@@ -62,3 +59,33 @@ func From(r *http.Request) string {
 	}
 	return ip.Unmap().String()
 }
+
+// Direct reports whether r came straight from an unzoned peer IP outside HGMX_TRUSTED_PROXY.
+// It is false when r carries a CF-Connecting-IP, X-Forwarded-For or Forwarded header.
+func Direct(r *http.Request) bool {
+	if _, peer, err := peerOf(r); err != nil || trusted(peer) {
+		return false
+	}
+	for _, k := range []string{"CF-Connecting-IP", "X-Forwarded-For", "Forwarded"} {
+		if len(r.Header.Values(k)) > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+var errZoned = errors.New("zoned peer address")
+
+func peerOf(r *http.Request) (string, netip.Addr, error) {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		host = r.RemoteAddr
+	}
+	peer, err := netip.ParseAddr(host)
+	if err == nil && peer.Zone() != "" {
+		err = errZoned
+	}
+	return host, peer.Unmap(), err
+}
+
+func trusted(peer netip.Addr) bool { return trustedNet.IsValid() && trustedNet.Contains(peer) }

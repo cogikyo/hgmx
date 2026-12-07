@@ -61,6 +61,15 @@
 // After that, an account with no other browser sign-in method must run the link command again.
 // Reset unlinks Google and revokes passkeys, sessions, codes and links on all hosts.
 //
+// # First-key enrollment
+//
+// [Config.Enroll] lets one requester, such as a lab site, start passkey setup for a host's [Host.Owners].
+// The site trusts only the requester's Ed25519 key and refuses calls through HGMX_TRUSTED_PROXY.
+// While an owner has no passkey for any RP ID, a mint returns a one-use sign-in link that expires in 2 minutes.
+// The link lands on the add-passkey page; each mint logs at Info.
+// A site sets HGMX_ENROLL_ORIGIN and HGMX_ENROLL_PUBLIC_KEY and passes [EnrollFromEnv]'s result.
+// The requester calls each site over its LAN address with the [Enroller] from [EnrollerFromEnv].
+//
 // # Session lifetime
 //
 // [Config.Sessions] sets how long sign-in lasts.
@@ -152,6 +161,7 @@ func (m Mode) codes() bool { return m != Operator }
 
 type Config struct {
 	// Name is the site name shown by passkey managers and in mail.
+	// New passkeys carry it in their account name, as in "Voice · ana@example.com".
 	Name string
 	// Key is the HMAC key for codes and links, at least 32 bytes.
 	Key []byte
@@ -165,6 +175,8 @@ type Config struct {
 	Erase func(tx *gorm.DB, user pg.ID) error
 	// Sessions sets how long sessions on every host last.
 	Sessions Sessions
+	// Enroll serves POST /auth/enroll to one signed requester; nil turns it off.
+	Enroll *Enroll
 }
 
 // Sessions sets session lifetime; the zero value ends a session after 30 days unused or 90 days after sign-in.
@@ -231,6 +243,7 @@ type Auth struct {
 	links    []association
 	erasure  func(tx *gorm.DB, user pg.ID) error
 	lifetime Sessions
+	enroll   *enrollment
 }
 
 const (
@@ -244,6 +257,7 @@ const (
 	ceremonyLife = 5 * time.Minute
 	codeLife     = 10 * time.Minute
 	linkLife     = 30 * time.Minute
+	enrollLife   = 2 * time.Minute
 	retention    = 25 * time.Hour
 	idleLife     = 30 * 24 * time.Hour
 	sessionLife  = 90 * 24 * time.Hour
@@ -286,6 +300,10 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
+	enroll, err := c.Enroll.parse(hosts)
+	if err != nil {
+		return nil, err
+	}
 	assets := static.Map(assetsPath, map[string][]byte{"passkey.js": passkeyJS})
 	script, _ := assets.URL("passkey.js")
 	var google *provider
@@ -318,6 +336,7 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 		links:    associations(c.Hosts),
 		erasure:  c.Erase,
 		lifetime: c.Sessions,
+		enroll:   enroll,
 	}
 	if err := a.verifiers(c.Name); err != nil {
 		return nil, err
@@ -407,6 +426,9 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 		handle("POST /auth/account/email", a.changeEmail)
 		handle("GET "+confirmPath, a.showConfirm)
 		handle("POST "+confirmPath, a.confirmEmail)
+	}
+	if a.enroll != nil {
+		handle("POST "+enrollPath, a.enrollRequest)
 	}
 	if len(a.apps) > 0 {
 		a.mountAssociations(mux)

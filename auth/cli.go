@@ -59,7 +59,11 @@ func Command(ctx context.Context, db *gorm.DB, c Config, args []string, out io.W
 		}
 		email, want = u.Email, &u.ID
 	}
-	t, u, err := issueLink(ctx, db, c.Key, h, email, want, args[0] == "reset")
+	kind := operatorLink
+	if args[0] == "reset" {
+		kind = resetLink
+	}
+	t, u, err := issueLink(ctx, db, c.Key, h, email, want, kind)
 	if errors.Is(err, errDenied) {
 		return fmt.Errorf("auth: %s may not sign in to %s", who, h.origin)
 	}
