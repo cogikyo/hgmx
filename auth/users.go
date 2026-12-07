@@ -103,16 +103,23 @@ func claim(tx *gorm.DB, column string, v any) error {
 
 type holder struct {
 	User
+	site   string
 	handle []byte
 	creds  []webauthn.Credential
 }
 
 func (h *holder) WebAuthnID() []byte                         { return h.handle }
-func (h *holder) WebAuthnName() string                       { return h.name() }
-func (h *holder) WebAuthnDisplayName() string                { return h.name() }
+func (h *holder) WebAuthnDisplayName() string                { return h.WebAuthnName() }
 func (h *holder) WebAuthnCredentials() []webauthn.Credential { return h.creds }
 
-func loadHolder(db *gorm.DB, column string, v any) (*holder, error) {
+func (h *holder) WebAuthnName() string {
+	if n := h.name(); n != "" {
+		return h.site + " · " + n
+	}
+	return h.site
+}
+
+func loadHolder(db *gorm.DB, site, column string, v any) (*holder, error) {
 	var row struct {
 		User
 		Handle []byte
@@ -124,7 +131,7 @@ func loadHolder(db *gorm.DB, column string, v any) (*holder, error) {
 	if err := db.Where("user_id = ?", row.ID).Find(&keys).Error; err != nil {
 		return nil, err
 	}
-	h := &holder{User: row.User, handle: row.Handle}
+	h := &holder{User: row.User, site: site, handle: row.Handle}
 	for _, k := range keys {
 		h.creds = append(h.creds, k.Credential.V)
 	}

@@ -171,7 +171,7 @@ func (a *Auth) checkLogin(ctx context.Context, c caller, cer ceremony, fresh boo
 			if load = tx.Exec("SELECT 1 FROM auth_passkeys WHERE id = ? FOR NO KEY UPDATE", id).Error; load != nil {
 				return nil, load
 			}
-			u, load = loadHolder(tx, "handle", handle)
+			u, load = loadHolder(tx, a.name, "handle", handle)
 			return u, load
 		}, cer.Session.V, parsed)
 		if load != nil && !errors.Is(load, pg.ErrNotFound) {
@@ -260,7 +260,7 @@ func (a *Auth) addPage(w http.ResponseWriter, r *http.Request, h *host) {
 }
 
 func (a *Auth) beginAdd(ctx context.Context, c caller, s session) (*protocol.CredentialCreation, string, error) {
-	u, err := loadHolder(a.db.WithContext(ctx), "id", s.user.ID)
+	u, err := loadHolder(a.db.WithContext(ctx), a.name, "id", s.user.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -305,7 +305,7 @@ func (a *Auth) finishAdd(ctx context.Context, c caller, s session, cer ceremony,
 		return errUnverified
 	}
 	db := a.db.WithContext(ctx)
-	holder, err := loadHolder(db, "id", s.user.ID)
+	holder, err := loadHolder(db, a.name, "id", s.user.ID)
 	if err != nil {
 		return err
 	}
