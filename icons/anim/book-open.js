@@ -1,7 +1,7 @@
 import { animate, τmax, τmid } from "../motion.js";
 
 export default function (el) {
-  const pages = el.querySelector('path[d^="M20.001"]');
+  const pages = el.querySelector("g");
   animate(pages, { scaleX: [0.2, 1.1, 1] }, { duration: τmax });
 
   const spine = el.querySelector('path[d^="M12 5"]');

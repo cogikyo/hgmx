@@ -8,6 +8,9 @@ export default function (el) {
     { duration: τmid },
   );
 
+  const fill = el.querySelector('path[stroke="none"]');
+  animate(fill, { opacity: [0.5, 1] }, { duration: τmid });
+
   const body = el.querySelector("path");
   animate(body, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
 
