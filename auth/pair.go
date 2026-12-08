@@ -47,6 +47,10 @@ var (
 	ErrPairGone = errors.New("auth: the pairing expired or was already approved")
 	// ErrPairCode means the approver picked a decoy, so the site deleted the grant.
 	ErrPairCode = errors.New("auth: wrong pairing code; the site cancelled the pairing")
+	// ErrPairOff means the site has Pair or Enroll off or an hgmx without pairing.
+	ErrPairOff = errors.New("auth: the site does not accept pairing approvals")
+	// ErrPairRefused means the site refused the approver or the request.
+	ErrPairRefused = errors.New("auth: the site refused the pairing approval")
 
 	errNotCode = errors.New("auth: not a 4-digit pairing code")
 )
@@ -510,6 +514,7 @@ func (a *Auth) own(by Approver, grant string) (*host, pg.ID, error) {
 
 // ShowPair asks site for the grant waiting on it.
 // It returns [ErrPairGone] when the grant is not waiting.
+// The site can also answer with [ErrPairOff] or [ErrPairRefused].
 func (e *Enroller) ShowPair(ctx context.Context, by Approver, site, grant string) (Pairing, error) {
 	if err := e.vouch(by); err != nil {
 		return Pairing{}, err
@@ -522,6 +527,10 @@ func (e *Enroller) ShowPair(ctx context.Context, by Approver, site, grant string
 	switch {
 	case status == http.StatusGone:
 		return Pairing{}, ErrPairGone
+	case status == http.StatusNotFound:
+		return Pairing{}, ErrPairOff
+	case status == http.StatusForbidden:
+		return Pairing{}, ErrPairRefused
 	case err != nil:
 		return Pairing{}, err
 	case !p.valid():
@@ -532,6 +541,7 @@ func (e *Enroller) ShowPair(ctx context.Context, by Approver, site, grant string
 
 // ApprovePair asks site to approve the grant when code is the browser's code.
 // It returns [ErrPairCode] when code was a decoy, and [ErrPairGone] when the grant is not waiting.
+// The site can also answer with [ErrPairOff] or [ErrPairRefused].
 func (e *Enroller) ApprovePair(ctx context.Context, by Approver, site, grant, code string) error {
 	if err := e.vouch(by); err != nil {
 		return err
@@ -548,6 +558,10 @@ func (e *Enroller) ApprovePair(ctx context.Context, by Approver, site, grant, co
 		return ErrPairGone
 	case http.StatusConflict:
 		return ErrPairCode
+	case http.StatusNotFound:
+		return ErrPairOff
+	case http.StatusForbidden:
+		return ErrPairRefused
 	}
 	return err
 }
