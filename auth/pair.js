@@ -1,6 +1,7 @@
 const states = ["waiting", "approved", "expired", "throttled"];
 
 let watching;
+let opener;
 let busy = false;
 
 function show(dialog, state) {
@@ -48,6 +49,7 @@ function watch(dialog) {
 async function open(spot) {
   watching?.abort();
   const from = spot.closest("[data-auth-pair-dialog]");
+  if (!from) opener = spot;
   const res = await fetch("/auth/pair", {
     method: "POST",
     headers: { Accept: "text/html" },
@@ -62,6 +64,7 @@ async function open(spot) {
   const old = document.querySelector("[data-auth-pair-dialog]");
   if (old) old.replaceWith(dialog);
   else (spot.closest("[data-auth]") ?? document.body).append(dialog);
+  if (from) opener?.focus();
   dialog.showModal();
   if (dialog.dataset.authPairState === "waiting") watch(dialog);
 }

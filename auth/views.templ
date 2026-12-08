@@ -290,7 +290,7 @@ templ PairDialog(v PairView) {
 					<p data-auth-pair-code>{ v.Code }</p>
 				</section>
 				<section data-auth-pair-when={ string(PairApproved) } hidden?={ v.State != PairApproved }>
-					<p data-ui="note">Signing in…</p>
+					<p data-ui="note">Signing in...</p>
 					<form method="post" action={ pairFinishPath } hx-boost="false" data-auth-pair-finish>
 						<input type="hidden" name="next" value={ v.Next }/>
 					</form>

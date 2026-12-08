@@ -147,13 +147,14 @@ type ForbiddenView struct {
 }
 
 func (a *Auth) signinPage(w http.ResponseWriter, r *http.Request, h *host, status int, next, email, problem string) {
-	v := SigninView{Next: next, Codes: h.mode.codes(), Email: email, Google: a.google != nil, Pair: a.pair, Problem: problem}
+	v := SigninView{Next: next, Codes: h.mode.codes(), Email: email, Google: a.google != nil, Problem: problem}
 	if s, ok := a.session(r, h); ok && h.admits(s.user) {
 		a.touch(r, s)
 		v.SignedIn = s.user.name()
 	}
+	v.Pair = a.pair && v.SignedIn == ""
 	scripts := []string{a.script}
-	if a.pair {
+	if v.Pair {
 		scripts = append(scripts, a.pairScript)
 	}
 	a.page(w, r, h, status, "Sign in", root("signin", h.views.Signin(v), scripts...))

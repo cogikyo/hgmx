@@ -44,6 +44,10 @@
       border-top: 1px solid color-mix(in oklch, var(--ui-line) 10%, transparent);
     }
 
+    [hidden]:not([hidden="until-found"]) {
+      display: none !important;
+    }
+
     a:not([data-ui="button"]) {
       color: var(--ui-link-400);
       text-decoration: underline;
