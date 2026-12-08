@@ -708,7 +708,7 @@ Recover by deploying forward, not by staying rolled back; sessions created durin
 `go tool hgmx check` reads master and tags from one `git ls-remote` lookup, using peeled commits for annotated tags.
 An internal site fails this rule unless the commit in `go.mod` is master's.
 The newest tag is the highest canonical semver tag, pre-releases included; tags with build metadata are ignored.
-A public site fails only when that tag is a higher version than its requirement, so a pseudo-version above the tag passes.
+A public site fails when its requirement is a pseudo-version or below that tag.
 If `go.mod` requires `github.com/cogikyo/hgmx` more than once, `go tool` stops before hgmx runs; delete the extra requirement by hand, since `go mod tidy` keeps the highest version.
 When hgmx runs through `go run …@<rev>`, this rule reports each extra requirement and skips the comparison, and `update` refuses to run.
 If resolution fails, including offline, missing git or after a 10-second timeout, it warns with the cause and skips this rule.
@@ -737,6 +737,7 @@ module example.com/site
 ```
 
 A `go.mod` with no `hgmx:ring` text is on the internal ring.
+A public site pins only hgmx tags.
 Any other `hgmx:ring` text in `go.mod` is an `hgmx-ring` finding that `//hgmx:ignore` cannot silence: `check` reports it, and `update` refuses to run.
 That includes a second ring line, another value, or extra text after the value.
 It also includes `hgmx:ring` anywhere else, such as after `module` or a requirement, inside or above a `require` block, or separated from `module` by a blank line.
@@ -763,7 +764,7 @@ A parked site's own pinned `go tool hgmx check` still reports it behind master, 
 **Declare `tool github.com/cogikyo/hgmx/cmd/hgmx` in the site's `go.mod` and use `go tool hgmx`.**
 The library and CLI then use the same module version and cannot drift.
 For a first install, run `go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master`.
-A public site installs at the newest tag instead, or at its current hgmx requirement if that is higher.
+A public site installs at the newest tag instead.
 
 ### hgmx: Skills
 

@@ -118,7 +118,7 @@ func TestHgmxLatest(t *testing.T) {
 		{"public-behind", true, "v0.2.0", "go.mod [hgmx-latest] site requires hgmx v0.2.0; the public ring's newest tag is v0.3.0-beta.10\n"},
 		{"public-prerelease-behind", true, "v0.3.0-beta.9", "go.mod [hgmx-latest] site requires hgmx v0.3.0-beta.9; the public ring's newest tag is v0.3.0-beta.10\n"},
 		{"public-on-tag", true, "v0.3.0-beta.10", ""},
-		{"public-above", true, "v0.3.1-0.20261204020459-" + latest, ""},
+		{"public-above", true, "v0.3.1-0.20261204020459-" + latest, "go.mod [hgmx-latest] site requires untagged hgmx v0.3.1-0.20261204020459-" + latest + "; the public ring's newest tag is v0.3.0-beta.10\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			a := &audit{}
@@ -200,6 +200,8 @@ func TestHgmxRing(t *testing.T) {
 		{"absent", mod, master},
 		{"public", "//hgmx:ring public\n" + mod, tag},
 		{"internal", "//hgmx:ring internal\n" + mod, master},
+		{"public-untagged", "//hgmx:ring public\n" + strings.Replace(mod, "v0.2.0", "v0.3.0-beta.10.0.20261204020459-294690d89e1a", 1),
+			"go.mod [hgmx-latest] site requires untagged hgmx v0.3.0-beta.10.0.20261204020459-294690d89e1a; the public ring's newest tag is v0.3.0-beta.10\n"},
 		{"among-comments", "// site\n//hgmx:ring public\n// notes\n" + mod, tag},
 		{"crlf", strings.ReplaceAll("//hgmx:ring public\n"+mod, "\n", "\r\n"), tag},
 		{"module-suffix", strings.Replace(mod, "site\n", "site //hgmx:ring public\n", 1), "go.mod:1:25" + outside},

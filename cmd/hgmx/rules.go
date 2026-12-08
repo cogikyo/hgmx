@@ -29,7 +29,7 @@ type rule struct {
 var (
 	ruleHgmxLatest = &rule{
 		"hgmx-latest",
-		"a site stays on hgmx master, or on hgmx's newest tag when a //hgmx:ring public line sits directly above module in go.mod",
+		"a site stays on hgmx master, or on hgmx's newest tag when a //hgmx:ring public line sits directly above module in go.mod; the public ring pins only tags",
 		"run go tool hgmx update, which moves the site to master or, on the public ring, to the newest tag",
 	}
 	ruleHgmxRing = &rule{
@@ -40,7 +40,7 @@ var (
 	ruleHgmxTool = &rule{
 		"hgmx-tool",
 		"the site's go.mod pins the hgmx library and CLI together so they cannot drift",
-		"run go tool hgmx update; for a first install, run go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master, or on the public ring @<newest tag> or @<current requirement>, whichever is higher",
+		"run go tool hgmx update; for a first install, run go get -tool github.com/cogikyo/hgmx/cmd/hgmx@master, or on the public ring @<newest tag>",
 	}
 	ruleHgmxSkills = &rule{
 		"hgmx-skills",

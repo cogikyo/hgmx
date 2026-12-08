@@ -142,13 +142,21 @@ func (r hgmxRefs) current(version string) bool {
 
 func (a *audit) hgmxLatest(latest hgmxRefs, public bool, v string) error {
 	rev, behind, err := latest.target(public, v)
-	if err != nil || !behind {
+	if err != nil {
 		return err
 	}
-	msg := fmt.Sprintf("site requires hgmx %s; master resolves to %s", v, rev)
-	if public {
-		msg = fmt.Sprintf("site requires hgmx %s; the public ring's newest tag is %s", v, rev)
+	f := finding{file: "go.mod", rule: ruleHgmxLatest}
+	switch {
+	case behind && public:
+		f.msg = fmt.Sprintf("site requires hgmx %s; the public ring's newest tag is %s", v, rev)
+	case behind:
+		f.msg = fmt.Sprintf("site requires hgmx %s; master resolves to %s", v, rev)
+	case public && module.IsPseudoVersion(v):
+		f.msg = fmt.Sprintf("site requires untagged hgmx %s; the public ring's newest tag is %s", v, rev)
+		f.fix = fmt.Sprintf("pin %s and drop code needing newer hgmx, or wait for the next tag", rev)
+	default:
+		return nil
 	}
-	a.report(finding{file: "go.mod", rule: ruleHgmxLatest, msg: msg})
+	a.report(f)
 	return nil
 }
