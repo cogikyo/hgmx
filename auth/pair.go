@@ -527,7 +527,7 @@ func (e *Enroller) ShowPair(ctx context.Context, by Approver, site, grant string
 	switch {
 	case status == http.StatusGone:
 		return Pairing{}, ErrPairGone
-	case status == http.StatusNotFound:
+	case status == http.StatusNotFound, errors.Is(err, errGated):
 		return Pairing{}, ErrPairOff
 	case status == http.StatusForbidden:
 		return Pairing{}, ErrPairRefused
@@ -562,6 +562,9 @@ func (e *Enroller) ApprovePair(ctx context.Context, by Approver, site, grant, co
 		return ErrPairOff
 	case http.StatusForbidden:
 		return ErrPairRefused
+	}
+	if errors.Is(err, errGated) {
+		return ErrPairOff
 	}
 	return err
 }

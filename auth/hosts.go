@@ -29,6 +29,12 @@ type Host struct {
 	Apps   []App // Native clients bound to this host's API origin.
 }
 
+// Origin normalises raw the way [New] reads [Host.Origin].
+func Origin(raw string) (string, error) {
+	origin, _, err := webhost.Parse(raw)
+	return origin, err
+}
+
 // Owners lists the emails a private host admits; build it with [ParseOwners].
 type Owners struct{ emails []string }
 

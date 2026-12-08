@@ -228,3 +228,14 @@ func TestSiteRP(t *testing.T) {
 		}
 	}
 }
+
+func TestOrigin(t *testing.T) {
+	for _, raw := range []string{"https://lab.example.com", "https://lab.example.com:443", "https://lab.example.com:0443", "https://LAB.example.com/"} {
+		if got, err := Origin(raw); err != nil || got != "https://lab.example.com" {
+			t.Errorf("Origin(%q) = %q, %v; want https://lab.example.com", raw, got, err)
+		}
+	}
+	if got, err := Origin("https://lab.example.com:8443"); err != nil || got != "https://lab.example.com:8443" {
+		t.Errorf("Origin kept port 8443 as %q, %v", got, err)
+	}
+}

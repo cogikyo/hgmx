@@ -24,7 +24,7 @@ func TestEverySentinelHasReason(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	unworded := map[string]bool{"errMoved": true, "errKeyed": true, "ErrNotPending": true, "ErrPairCode": true, "ErrPairOff": true, "ErrPairRefused": true, "errNotCode": true}
+	unworded := map[string]bool{"errMoved": true, "errKeyed": true, "ErrNotPending": true, "ErrPairCode": true, "ErrPairOff": true, "ErrPairRefused": true, "errNotCode": true, "errGated": true}
 	sentinels := map[string]bool{}
 	keys := map[string]bool{}
 	fset := gotoken.NewFileSet()

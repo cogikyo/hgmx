@@ -143,11 +143,33 @@ func TestEnrollRefusals(t *testing.T) {
 
 	srv := httptest.NewServer(site)
 	defer srv.Close()
-	t.Setenv("HGMX_ENROLL_SITES", apex+"="+srv.URL)
+	moved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == pairSignedPath {
+			status := map[string]int{pairShowVerb: http.StatusSeeOther, pairApproveVerb: http.StatusTemporaryRedirect}[r.FormValue("verb")]
+			http.Redirect(w, r, "/ok", status)
+			return
+		}
+		writeJSON(w, Pairing{Site: "Moved", Device: anyDevice, Codes: [3]string{"1111", "2222", "3333"}})
+	}))
+	defer moved.Close()
+	t.Setenv("HGMX_ENROLL_SITES", apex+"="+srv.URL+","+admin+"="+moved.URL)
 	var secrets credential.Registry
 	e, err := EnrollerFromEnv(lab, secrets.Declare(EnrollCredential, credential.Always, "site"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	by, grant := Approver{origin: lab, email: "keyless@example.com"}, pg.NewID().String()
+	if _, err := e.ShowPair(t.Context(), by, apex, grant); !errors.Is(err, ErrPairOff) {
+		t.Errorf("ShowPair behind the gate with Pair off = %v, want ErrPairOff", err)
+	}
+	if err := e.ApprovePair(t.Context(), by, apex, grant, "1111"); !errors.Is(err, ErrPairOff) {
+		t.Errorf("ApprovePair behind the gate with Pair off = %v, want ErrPairOff", err)
+	}
+	if _, err := e.ShowPair(t.Context(), by, admin, grant); err == nil || errors.Is(err, ErrPairOff) {
+		t.Errorf("ShowPair through another redirect = %v, want a plain error", err)
+	}
+	if err := e.ApprovePair(t.Context(), by, admin, grant, "1111"); err == nil || errors.Is(err, ErrPairOff) {
+		t.Errorf("ApprovePair through another redirect = %v, want a plain error", err)
 	}
 	for _, email := range []string{"stranger@example.com", "keyed@example.com"} {
 		if pending, err := e.Pending(t.Context(), apex, email); err != nil || pending {

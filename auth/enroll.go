@@ -425,11 +425,24 @@ func (e *Enroller) call(ctx context.Context, c channel, site string, form url.Va
 	}
 	defer res.Body.Close()
 	verb := form.Get("verb")
-	if res.StatusCode != http.StatusOK {
+	switch {
+	case signinRedirect(res):
+		return origin, res.StatusCode, fmt.Errorf("auth: %s refused %s: %s: %w", origin, verb, res.Status, errGated)
+	case res.StatusCode != http.StatusOK:
 		return origin, res.StatusCode, fmt.Errorf("auth: %s refused %s: %s", origin, verb, res.Status)
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(into); err != nil {
 		return origin, res.StatusCode, fmt.Errorf("auth: %s answered %s unreadably: %w", origin, verb, err)
 	}
 	return origin, res.StatusCode, nil
+}
+
+var errGated = errors.New("auth: the site's private gate sent the call to sign-in")
+
+func signinRedirect(res *http.Response) bool {
+	if res.StatusCode != http.StatusSeeOther {
+		return false
+	}
+	loc, err := url.Parse(res.Header.Get("Location"))
+	return err == nil && loc.Scheme == "" && loc.Host == "" && loc.Path == signinPath
 }
