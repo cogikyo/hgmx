@@ -347,7 +347,8 @@ func main() {
 
 A private site serves only its owners: every route needs a signed-in owner unless the site exempts it.
 Its `auth.Host` uses `Mode: auth.Operator` with `Owners` from `auth.ParseOwners`, which admits only the listed emails.
-Leave `Config.Google` and every `App.Google` unset so sign-in stays passkey-only; Operator mode has no sign-up.
+Leave `Config.Google` and every `App.Google` unset so Google cannot sign anyone in; Operator mode has no sign-up.
+Owners sign in with passkeys, CLI sign-in links or, with `Config.Pair`, an approved pairing.
 `a.Private()` panics on another mode, a host with neither `Owners` nor `Allow`, or any Google config.
 
 ```go
@@ -360,7 +361,7 @@ if err != nil {
 	return auth.Config{}, err
 }
 return auth.Config{
-	Name: "Voice", Key: []byte(key), Enroll: enroll,
+	Name: "Voice", Key: []byte(key), Enroll: enroll, Pair: enroll != nil,
 	Hosts: []auth.Host{{Origin: origin, Mode: auth.Operator, Owners: owners, Layout: layout}},
 }, nil
 ```
@@ -386,8 +387,15 @@ handler := server.Site{Version: version, Telemetry: p, Gate: g.Wrap}.Handler(mux
   - It then adds `private` unless `no-store` remains.
   - It drops `CDN-Cache-Control`, `Cloudflare-CDN-Cache-Control` and `Surrogate-Control`.
 
-**First sign-in from Lab:** with `Config.Enroll` set, Lab can ask the site for a sign-in link while an owner has no passkey for any RP ID.
-The site answers only Lab's signed calls over the LAN, never through the trusted proxy, and the link expires in 2 minutes.
+**Lab acts for the owners:** with `Config.Enroll` set, the site answers only Lab's signed calls over the LAN, never through the trusted proxy.
+While an owner has no passkey for any RP ID, Lab can ask the site for a sign-in link that expires in 2 minutes.
+
+**Sign in on a browser without a passkey:** with `Config.Pair` also set, the sign-in page draws a pair spot.
+Tapping it shows a QR code and a 4-digit code; scan the QR code with a phone signed in to Lab and choose the same code there.
+The browser gets a session labelled `Paired · <device>` in the site's session list, where it can be signed out.
+A paired session cannot add or remove passkeys, change the email, delete the account or approve other pairings.
+`Pair` needs Operator hosts with `Owners`; Lab sets `Pair` without `Enroll` and approves its own sign-ins in process.
+Whoever holds Lab's enroll key or process can sign in to every site with `Pair` on; turning `Pair` off withdraws that from one site and ends its paired sessions.
 
 **First sign-in by QR:** run `cogictl auth link <site> <owner>` and scan the QR code it prints.
 Either link opens an **Add a passkey** page; add the passkey within 10 minutes of signing in.
@@ -918,7 +926,7 @@ Ordinary `go tool hgmx check` does not run live provider checks.
   - When unset, the connection's peer address is used instead.
 - **`HGMX_AUTH_KEY`** is the fallback for a handle declared from `auth.KeyCredential`.
   - `$CREDENTIALS_DIRECTORY/auth-key` takes priority; use a per-site key of at least 32 bytes.
-- **`HGMX_ENROLL_ORIGIN` and `HGMX_ENROLL_PUBLIC_KEY`** turn on a private site's `/auth/enroll`; see [Private Sites](#private-sites).
+- **`HGMX_ENROLL_ORIGIN` and `HGMX_ENROLL_PUBLIC_KEY`** turn on a private site's `/auth/enroll`, and `/auth/pair/signed` with `Config.Pair`; see [Private Sites](#private-sites).
   - They name the one requester and its Ed25519 public key, unpadded base64url; set both or neither.
   - `auth.EnrollFromEnv` reads them; a site never holds the requester's private key.
 - **`HGMX_ENROLL_SITES`** lists the requester's targets as `<site origin>=<LAN base URL>`, comma-separated.
@@ -1046,7 +1054,7 @@ Those utilities work only on pages that link the ui `Head()`, which supplies the
 `go tool hgmx check` fails without that import and reports a missing or stale copy, so run `go tool hgmx gen` after `go tool hgmx update`.
 
 **Style sign-in through its hooks.**
-`auth` marks its pages with `data-auth`, `data-ui` and `data-auth-list` attributes, listed in its package docs.
+`auth` marks its pages with `data-auth`, `data-ui`, `data-auth-list` and `data-auth-pair` attributes, listed in its package docs.
 The profile sets the shared UI's colours, corners, motion and ground; any other change to the look is site CSS on these hooks.
 Site rules on a hook that outrank `@layer ui` override the profile, so drop rules that only restate a corner or a transition.
 The old `auth` and `auth-*` classes stay on the same elements for one more cycle, then go away; new CSS should not target them.

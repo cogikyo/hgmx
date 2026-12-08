@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/a-h/templ"
+
+	"github.com/cogikyo/hgmx/render"
 )
 
 // Views replaces page bodies per host; nil fields use [DefaultViews].
@@ -60,7 +62,25 @@ type SigninView struct {
 	Email    string
 	SignedIn string // Display name, not a user ID.
 	Google   bool
+	Pair     bool // Draw a data-auth-pair spot.
 	Problem  string
+}
+
+// PairState is a [PairDialog] state; the dialog's script moves it from waiting to approved or expired.
+type PairState string
+
+const (
+	PairWaiting   PairState = "waiting"
+	PairApproved  PairState = "approved"
+	PairExpired   PairState = "expired"
+	PairThrottled PairState = "throttled"
+)
+
+type PairView struct {
+	State PairState
+	Code  string // The code the approver must choose.
+	URL   string // The approver's page, drawn as the QR code; empty when throttled.
+	Next  string
 }
 
 type CodeView struct {
@@ -79,7 +99,7 @@ type LinkView struct {
 // PasskeyView is the page that offers to add a passkey after a CLI sign-in link.
 type PasskeyView struct {
 	Next     string
-	Recent   bool // Signed in within the last 10 minutes.
+	Recent   bool // Signed in within the last 10 minutes, not by pairing.
 	LinkOnly bool // Only a new CLI sign-in link can sign this browser in again; false while Recent.
 }
 
@@ -107,7 +127,7 @@ type AccountView struct {
 	Passkeys   []PasskeyRow // Usable with the current RP ID.
 	Older      []PasskeyRow // Remove-only keys unusable with this RP ID.
 	Sessions   []SessionRow // Browser and app sessions here, current included.
-	Recent     bool         // Signed in within the last 10 minutes.
+	Recent     bool         // Signed in within the last 10 minutes, not by pairing.
 	KeepLast   bool         // The sole sign-in method is a passkey.
 	Google     bool
 	Linked     bool
@@ -127,28 +147,40 @@ type ForbiddenView struct {
 }
 
 func (a *Auth) signinPage(w http.ResponseWriter, r *http.Request, h *host, status int, next, email, problem string) {
-	v := SigninView{Next: next, Codes: h.mode.codes(), Email: email, Google: a.google != nil, Problem: problem}
+	v := SigninView{Next: next, Codes: h.mode.codes(), Email: email, Google: a.google != nil, Pair: a.pair, Problem: problem}
 	if s, ok := a.session(r, h); ok && h.admits(s.user) {
 		a.touch(r, s)
 		v.SignedIn = s.user.name()
 	}
-	a.page(w, r, h, status, "Sign in", root("signin", a.script, h.views.Signin(v)))
+	scripts := []string{a.script}
+	if a.pair {
+		scripts = append(scripts, a.pairScript)
+	}
+	a.page(w, r, h, status, "Sign in", root("signin", h.views.Signin(v), scripts...))
+}
+
+func (a *Auth) pairDialog(w http.ResponseWriter, r *http.Request, status int, v PairView) {
+	err := render.HTML(w, r, status, PairDialog(v))
+	if err == nil || r.Context().Err() != nil {
+		return
+	}
+	panic(err)
 }
 
 func (a *Auth) codePage(w http.ResponseWriter, r *http.Request, h *host, status int, v CodeView) {
-	a.page(w, r, h, status, "Enter your code", root("code", "", h.views.Code(v)))
+	a.page(w, r, h, status, "Enter your code", root("code", h.views.Code(v)))
 }
 
 func (a *Auth) linkPage(w http.ResponseWriter, r *http.Request, h *host, status int, next, problem string) {
-	a.page(w, r, h, status, "Sign in", root("link", a.script, h.views.Link(LinkView{Next: next, Problem: problem})))
+	a.page(w, r, h, status, "Sign in", root("link", h.views.Link(LinkView{Next: next, Problem: problem}), a.script))
 }
 
 func (a *Auth) passkeyPage(w http.ResponseWriter, r *http.Request, h *host, v PasskeyView) {
-	a.page(w, r, h, http.StatusOK, "Add a passkey", root("passkey", a.script, h.views.Passkey(v)))
+	a.page(w, r, h, http.StatusOK, "Add a passkey", root("passkey", h.views.Passkey(v), a.script))
 }
 
 func (a *Auth) emailPage(w http.ResponseWriter, r *http.Request, h *host, status int, problem string) {
-	a.page(w, r, h, status, "Confirm email", root("email", a.script, h.views.Email(LinkView{Problem: problem})))
+	a.page(w, r, h, status, "Confirm email", root("email", h.views.Email(LinkView{Problem: problem}), a.script))
 }
 
 func (a *Auth) continuePage(w http.ResponseWriter, r *http.Request, h *host, to string) {
@@ -156,7 +188,7 @@ func (a *Auth) continuePage(w http.ResponseWriter, r *http.Request, h *host, to 
 }
 
 func (a *Auth) forbid(w http.ResponseWriter, r *http.Request, h *host, u User) {
-	a.page(w, r, h, http.StatusForbidden, "Not allowed", root("forbidden", "", h.views.Forbidden(ForbiddenView{Name: u.name()})))
+	a.page(w, r, h, http.StatusForbidden, "Not allowed", root("forbidden", h.views.Forbidden(ForbiddenView{Name: u.name()})))
 }
 
 func date(t time.Time) string { return t.UTC().Format("2 Jan 2006") }

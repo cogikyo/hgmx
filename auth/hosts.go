@@ -21,7 +21,7 @@ type Host struct {
 	// A nil Allow admits every user unless Owners is set.
 	Allow func(User) bool
 	// Owners, when set, is the Allow: it admits only these emails.
-	// Set Owners or Allow, not both; [Config.Enroll] serves only Owners.
+	// Set Owners or Allow, not both; [Config.Enroll] and [Config.Pair] need Owners.
 	Owners Owners
 	// Layout wraps auth's page root in a full document; required by New.
 	Layout func(r *http.Request, title string, body templ.Component) templ.Component
@@ -57,9 +57,20 @@ type host struct {
 	sends    *limiter
 	verifies *limiter
 	begins   *limiter
+	pairs    *limiter
+	polls    *limiter
 }
 
 func (h *host) admits(u User) bool { return h.allow == nil || h.allow(u) }
+
+func unowned(hosts map[string]*host) (string, bool) {
+	for _, h := range hosts {
+		if h.mode != Operator || len(h.owners.emails) == 0 {
+			return h.origin, true
+		}
+	}
+	return "", false
+}
 
 func parseHosts(hs []Host) (map[string]*host, string, error) {
 	if len(hs) == 0 {
@@ -106,6 +117,8 @@ func parseHosts(hs []Host) (map[string]*host, string, error) {
 			sends:    newLimiter(20, time.Hour),
 			verifies: newLimiter(20, time.Hour),
 			begins:   newLimiter(30, 10*time.Minute),
+			pairs:    newLimiter(10, 10*time.Minute),
+			polls:    newLimiter(90, time.Minute),
 		}
 	}
 	return hosts, rp, nil

@@ -2,10 +2,10 @@ package auth
 
 import "net/url"
 
-templ root(name, script string, body templ.Component) {
+templ root(name string, body templ.Component, scripts ...string) {
 	<div class="auth" data-auth={ name }>
-		if script != "" {
-			<script type="module" src={ script }></script>
+		for _, s := range scripts {
+			<script type="module" src={ s }></script>
 		}
 		@body
 	</div>
@@ -35,6 +35,9 @@ templ signinBody(v SigninView) {
 		<button type="button" class="auth-secondary" data-ui="button" data-variant="secondary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
 	} else {
 		<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="login" data-next={ v.Next }>Sign in</button>
+	}
+	if v.Pair {
+		<button type="button" data-ui="button" data-variant="secondary" data-auth-pair data-next={ v.Next }>Sign in with your phone</button>
 	}
 	if v.Google {
 		<form method="post" action="/auth/google" hx-boost="false">
@@ -272,6 +275,60 @@ templ forbiddenBody(v ForbiddenView) {
 	<form method="post" action="/auth/signout" hx-boost="false">
 		<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Sign out</button>
 	</form>
+}
+
+// PairDialog is the shared device-pairing dialog that the sign-in page's data-auth-pair spot opens.
+// It holds a section per state and shows only v.State's; sites style it through its data-auth-pair hooks.
+templ PairDialog(v PairView) {
+	<dialog data-auth-pair-dialog data-auth-pair-state={ string(v.State) } aria-labelledby="auth-pair-title">
+		<h2 id="auth-pair-title">Sign in with your phone</h2>
+		<div aria-live="polite">
+			if v.URL != "" {
+				<section data-auth-pair-when={ string(PairWaiting) } hidden?={ v.State != PairWaiting }>
+					@pairQR(v.URL)
+					<p data-ui="note">Scan with your phone, then choose this code.</p>
+					<p data-auth-pair-code>{ v.Code }</p>
+				</section>
+				<section data-auth-pair-when={ string(PairApproved) } hidden?={ v.State != PairApproved }>
+					<p data-ui="note">Approved.</p>
+					<form method="post" action={ pairFinishPath } hx-boost="false" data-auth-pair-finish>
+						<input type="hidden" name="next" value={ v.Next }/>
+					</form>
+				</section>
+				<section data-auth-pair-when={ string(PairExpired) } hidden?={ v.State != PairExpired }>
+					<p data-ui="note">This code expired.</p>
+					<button type="button" data-ui="button" data-variant="primary" data-auth-pair data-next={ v.Next }>Show a new code</button>
+				</section>
+			}
+			<section data-auth-pair-when={ string(PairThrottled) } hidden?={ v.State != PairThrottled }>
+				<p data-ui="note">Too many codes from this network. Try again later.</p>
+			</section>
+		</div>
+		<form method="dialog">
+			<button type="submit" data-ui="button" data-variant="secondary">Close</button>
+		</form>
+	</dialog>
+}
+
+templ pairQR(url string) {
+	if q, ok := encodeQR(url); ok {
+		<svg data-auth-pair-qr viewBox={ q.box } role="img" aria-label="QR code" shape-rendering="crispEdges">
+			for _, f := range q.finders {
+				<g data-auth-pair-finder>
+					@qrCells(f)
+				</g>
+			}
+			<g data-auth-pair-modules>
+				@qrCells(q.modules)
+			</g>
+		</svg>
+	}
+}
+
+templ qrCells(cells []qrCell) {
+	for _, c := range cells {
+		<rect x={ c.X } y={ c.Y } width="1" height="1"></rect>
+	}
 }
 
 templ alert(msg string) {

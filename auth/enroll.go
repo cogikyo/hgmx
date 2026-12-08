@@ -47,6 +47,7 @@ const (
 var linkSecret = regexp.MustCompile(`^[A-Z2-7]{26}$`)
 
 // Enroll lets one requester start first-key setup for a host's keyless [Host.Owners].
+// With [Config.Pair], the requester also approves pairings for any owner.
 // New requires every host to be Operator with Owners.
 type Enroll struct {
 	// Origin is the requester's origin, such as https://lab.example.com.
@@ -106,16 +107,33 @@ func (e *Enroll) parse(hosts map[string]*host) (*enrollment, error) {
 	if err := checkKey(e.Key); err != nil {
 		return nil, fmt.Errorf("auth: Config.Enroll.Key %w", err)
 	}
-	for _, h := range hosts {
-		if h.mode != Operator || len(h.owners.emails) == 0 {
-			return nil, fmt.Errorf("auth: Config.Enroll needs every host in Operator mode with Owners; host %s is not", h.origin)
-		}
+	if origin, ok := unowned(hosts); ok {
+		return nil, fmt.Errorf("auth: Config.Enroll needs every host in Operator mode with Owners; host %s is not", origin)
 	}
 	return &enrollment{origin: origin, key: bytes.Clone(e.Key), spent: map[string]time.Time{}}, nil
 }
 
-func enrollMessage(verb, from, to, email, at, nonce string) []byte {
-	return []byte(strings.Join([]string{"hgmx/auth/enroll/v1", verb, from, to, email, at, nonce}, "\x00"))
+type channel struct {
+	path  string
+	tag   string
+	extra []string
+}
+
+var (
+	enrollChannel = channel{path: enrollPath, tag: "hgmx/auth/enroll/v1"}
+	pairChannel   = channel{path: pairSignedPath, tag: "hgmx/auth/pair/v1", extra: []string{"grant", "code"}}
+)
+
+func (c channel) fields() []string {
+	return slices.Concat([]string{"verb", "email"}, c.extra, []string{"time", "nonce"})
+}
+
+func (c channel) message(from, to string, f url.Values) []byte {
+	parts := []string{c.tag, f.Get("verb"), from, to}
+	for _, k := range c.fields()[1:] {
+		parts = append(parts, f.Get(k))
+	}
+	return []byte(strings.Join(parts, "\x00"))
 }
 
 func fresh(now, signed time.Time) bool {
@@ -167,43 +185,52 @@ func (a *Auth) enrollRequest(w http.ResponseWriter, r *http.Request, h *host) {
 }
 
 func (e *enrollment) check(w http.ResponseWriter, r *http.Request, h *host) (verb, email string, err error) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
-	if err := r.ParseForm(); err != nil {
-		return "", "", fmt.Errorf("unreadable form: %w", err)
+	f, msg, signed, err := e.read(w, r, h, enrollChannel)
+	if err != nil {
+		return "", "", err
 	}
-	f := r.PostForm
-	for _, k := range []string{"verb", "email", "time", "nonce", "sig"} {
-		if len(f[k]) != 1 {
-			return "", "", fmt.Errorf("needs exactly one %s", k)
-		}
-	}
-	verb, email, at, nonce := f.Get("verb"), f.Get("email"), f.Get("time"), f.Get("nonce")
+	verb, email = f.Get("verb"), f.Get("email")
 	if verb != pendingVerb && verb != mintVerb {
 		return "", "", fmt.Errorf("unknown verb %q", verb)
-	}
-	if parsed, ok := parseEmail(email); !ok || parsed != email {
-		return "", "", errors.New("malformed email")
-	}
-	if b, err := base64.RawURLEncoding.DecodeString(nonce); err != nil || len(b) != nonceSize {
-		return "", "", errors.New("malformed nonce")
-	}
-	unix, err := strconv.ParseInt(at, 10, 64)
-	if err != nil {
-		return "", "", errors.New("malformed time")
-	}
-	signed := time.Unix(unix, 0)
-	if !fresh(time.Now(), signed) {
-		return "", "", errors.New("signed outside the one-minute window")
-	}
-	msg := enrollMessage(verb, e.origin, h.origin, email, at, nonce)
-	sig, err := base64.RawURLEncoding.DecodeString(f.Get("sig"))
-	if err != nil || !ed25519.Verify(e.key, msg, sig) {
-		return "", "", errors.New("bad signature")
 	}
 	if verb == mintVerb && !e.first(msg, signed) {
 		return "", "", errors.New("replayed or stale mint")
 	}
 	return verb, email, nil
+}
+
+// read takes exactly one value per signed field and checks the email, nonce, time and signature.
+func (e *enrollment) read(w http.ResponseWriter, r *http.Request, h *host, c channel) (url.Values, []byte, time.Time, error) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	if err := r.ParseForm(); err != nil {
+		return nil, nil, time.Time{}, fmt.Errorf("unreadable form: %w", err)
+	}
+	f := r.PostForm
+	for _, k := range append(c.fields(), "sig") {
+		if len(f[k]) != 1 {
+			return nil, nil, time.Time{}, fmt.Errorf("needs exactly one %s", k)
+		}
+	}
+	if email, ok := parseEmail(f.Get("email")); !ok || email != f.Get("email") {
+		return nil, nil, time.Time{}, errors.New("malformed email")
+	}
+	if b, err := base64.RawURLEncoding.Strict().DecodeString(f.Get("nonce")); err != nil || len(b) != nonceSize {
+		return nil, nil, time.Time{}, errors.New("malformed nonce")
+	}
+	unix, err := strconv.ParseInt(f.Get("time"), 10, 64)
+	if err != nil {
+		return nil, nil, time.Time{}, errors.New("malformed time")
+	}
+	signed := time.Unix(unix, 0)
+	if !fresh(time.Now(), signed) {
+		return nil, nil, time.Time{}, errors.New("signed outside the one-minute window")
+	}
+	msg := c.message(e.origin, h.origin, f)
+	sig, err := base64.RawURLEncoding.Strict().DecodeString(f.Get("sig"))
+	if err != nil || !ed25519.Verify(e.key, msg, sig) {
+		return nil, nil, time.Time{}, errors.New("bad signature")
+	}
+	return f, msg, signed, nil
 }
 
 // first records msg and reports whether it is fresh and unseen.
@@ -250,7 +277,7 @@ func keyless(db *gorm.DB, user pg.ID) (bool, error) {
 // ErrNotPending means the email is not an owner or has a passkey for some RP ID, so the site minted no link.
 var ErrNotPending = errors.New("auth: not a keyless owner of the site")
 
-// Enroller asks sibling sites to start first-key setup for their keyless owners.
+// Enroller asks sibling sites to start first-key setup for their keyless owners and to approve pairings.
 type Enroller struct {
 	origin string
 	key    ed25519.PrivateKey
@@ -262,6 +289,7 @@ type Enroller struct {
 // It returns nil when the list is unset, without reading seed.
 // Otherwise seed must be declared from [EnrollCredential] and hold a 32-byte Ed25519 seed in unpadded base64url.
 // Origin is the requester's own origin, which sites expect in HGMX_ENROLL_ORIGIN.
+// It must equal the requester's Host.Origin, since [Enroller.Mint] and pairing accept only that host's [Approver].
 func EnrollerFromEnv(origin string, seed credential.Handle) (*Enroller, error) {
 	list := os.Getenv(enrollSitesEnv)
 	if strings.TrimSpace(list) == "" {
@@ -335,16 +363,22 @@ func (e *Enroller) Sites() []string { return slices.Sorted(maps.Keys(e.sites)) }
 // Pending reports whether email is an owner of site with no passkey for any RP ID.
 func (e *Enroller) Pending(ctx context.Context, site, email string) (bool, error) {
 	var reply pendingReply
-	_, err := e.call(ctx, site, pendingVerb, email, &reply)
+	_, _, err := e.call(ctx, enrollChannel, site, url.Values{"verb": {pendingVerb}, "email": {email}}, &reply)
 	return reply.Pending, err
 }
 
-// Mint asks site for a one-use sign-in link for email that expires in 2 minutes.
+// Mint asks site for a one-use sign-in link for by's email that expires in 2 minutes.
 // Opening the link signs in and lands on the add-passkey page.
-// It returns [ErrNotPending] unless email is an owner of site with no passkey for any RP ID.
-func (e *Enroller) Mint(ctx context.Context, site, email string) (string, error) {
+// It returns [ErrNotPending] unless by is an owner of site with no passkey for any RP ID.
+func (e *Enroller) Mint(ctx context.Context, by Approver, site string) (string, error) {
+	if err := e.vouch(by); err != nil {
+		return "", err
+	}
 	var reply mintReply
-	origin, err := e.call(ctx, site, mintVerb, email, &reply)
+	origin, status, err := e.call(ctx, enrollChannel, site, url.Values{"verb": {mintVerb}, "email": {by.email}}, &reply)
+	if status == http.StatusConflict {
+		return "", ErrNotPending
+	}
 	if err != nil {
 		return "", err
 	}
@@ -356,44 +390,46 @@ func (e *Enroller) Mint(ctx context.Context, site, email string) (string, error)
 	return reply.Link, nil
 }
 
-func (e *Enroller) call(ctx context.Context, site, verb, email string, into any) (string, error) {
+// call signs and posts form to site; any answer but 200 returns its status with an error.
+func (e *Enroller) call(ctx context.Context, c channel, site string, form url.Values, into any) (string, int, error) {
 	origin, _, err := webhost.Parse(site)
 	if err != nil {
-		return "", err
+		return "", 0, err
+	}
+	if origin == e.origin {
+		return "", 0, fmt.Errorf("auth: %s is the requester itself", origin)
 	}
 	base, ok := e.sites[origin]
 	if !ok {
-		return "", fmt.Errorf("auth: %s is not in %s", origin, enrollSitesEnv)
+		return "", 0, fmt.Errorf("auth: %s is not in %s", origin, enrollSitesEnv)
 	}
-	addr, ok := parseEmail(email)
+	addr, ok := parseEmail(form.Get("email"))
 	if !ok {
-		return "", fmt.Errorf("auth: %q is not an email address", email)
+		return "", 0, fmt.Errorf("auth: %q is not an email address", form.Get("email"))
 	}
-	at := strconv.FormatInt(time.Now().Unix(), 10)
 	nonce := make([]byte, nonceSize)
 	rand.Read(nonce)
-	n := base64.RawURLEncoding.EncodeToString(nonce)
-	sig := ed25519.Sign(e.key, enrollMessage(verb, e.origin, origin, addr, at, n))
-	form := url.Values{"verb": {verb}, "email": {addr}, "time": {at}, "nonce": {n}, "sig": {base64.RawURLEncoding.EncodeToString(sig)}}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base.JoinPath(enrollPath).String(), strings.NewReader(form.Encode()))
+	form.Set("email", addr)
+	form.Set("time", strconv.FormatInt(time.Now().Unix(), 10))
+	form.Set("nonce", base64.RawURLEncoding.EncodeToString(nonce))
+	form.Set("sig", base64.RawURLEncoding.EncodeToString(ed25519.Sign(e.key, c.message(e.origin, origin, form))))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base.JoinPath(c.path).String(), strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	_, req.Host, _ = strings.Cut(origin, "://")
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	res, err := e.client.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer res.Body.Close()
-	switch {
-	case res.StatusCode == http.StatusOK:
-		if err := json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(into); err != nil {
-			return "", fmt.Errorf("auth: %s answered enrollment unreadably: %w", origin, err)
-		}
-		return origin, nil
-	case res.StatusCode == http.StatusConflict && verb == mintVerb:
-		return "", ErrNotPending
+	verb := form.Get("verb")
+	if res.StatusCode != http.StatusOK {
+		return origin, res.StatusCode, fmt.Errorf("auth: %s refused %s: %s", origin, verb, res.Status)
 	}
-	return "", fmt.Errorf("auth: %s refused enrollment: %s", origin, res.Status)
+	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<10)).Decode(into); err != nil {
+		return origin, res.StatusCode, fmt.Errorf("auth: %s answered %s unreadably: %w", origin, verb, err)
+	}
+	return origin, res.StatusCode, nil
 }

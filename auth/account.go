@@ -117,13 +117,14 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 		}
 	}
 	v.KeepLast = len(v.Passkeys) == 1 && p.methods == 1
-	a.page(w, r, h, status, "Account", root("account", a.script, h.views.Account(v)))
+	a.page(w, r, h, status, "Account", root("account", h.views.Account(v), a.script))
 }
 
 func (a *Auth) device(row sessionTable) string {
+	label := row.label()
 	switch {
-	case row.Label != nil:
-		return *row.Label
+	case label != "":
+		return label
 	case row.ClientID == nil:
 		return "Browser"
 	case a.apps[*row.ClientID].kind == authv1.ClientKind_CLIENT_KIND_IOS:
@@ -397,7 +398,7 @@ WHERE c.id = ? AND c.purpose = ? AND c.origin = ?`, id, verify, h.origin).Scan(&
 		now := time.Now()
 		var active bool
 		err = tx.Raw("SELECT EXISTS (SELECT 1 FROM auth_sessions WHERE id = ? AND user_id = ? AND origin = ? AND ?)",
-			c.SessionID, u.ID, h.origin, a.lifetime.alive(now)).Scan(&active).Error
+			c.SessionID, u.ID, h.origin, a.alive(now)).Scan(&active).Error
 		if err != nil || !active {
 			return err
 		}

@@ -314,7 +314,7 @@ func issueLink(ctx context.Context, db *gorm.DB, key []byte, h *host, email stri
 		}
 		switch kind {
 		case resetLink:
-			for _, q := range []string{"DELETE FROM auth_passkeys WHERE user_id = ?", flowsOf, "DELETE FROM auth_sessions WHERE user_id = ?", "DELETE FROM auth_ceremonies WHERE user_id = ?", "DELETE FROM auth_identities WHERE user_id = ?"} {
+			for _, q := range []string{"DELETE FROM auth_passkeys WHERE user_id = ?", flowsOf, "DELETE FROM auth_sessions WHERE user_id = ?", "DELETE FROM auth_ceremonies WHERE user_id = ?", "DELETE FROM auth_identities WHERE user_id = ?", "DELETE FROM auth_grants WHERE user_id = ?"} {
 				if err := tx.Exec(q, u.ID).Error; err != nil {
 					return err
 				}

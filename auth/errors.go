@@ -92,6 +92,7 @@ var reasons = map[error]reason{
 		text:        "Confirm deleting your account.",
 		browserText: "Tick the box to confirm deleting your account.",
 	},
+	ErrPairGone: {status: http.StatusGone, code: connect.CodeNotFound, text: "That code expired or was already used. Show a new one."},
 }
 
 func reasonOf(err error) (reason, bool) {

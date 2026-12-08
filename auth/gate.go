@@ -24,11 +24,11 @@ func (a *Auth) Private() *Gate {
 		}
 	}
 	if a.google != nil || a.tokens != nil {
-		panic("auth: Private needs Config.Google and every App.Google unset so sign-in stays passkey-only")
+		panic("auth: Private needs Config.Google and every App.Google unset so Google cannot sign anyone in")
 	}
 	for _, p := range a.apps {
 		if len(p.google) > 0 {
-			panic("auth: Private needs App.Google unset on app " + p.id + " so sign-in stays passkey-only")
+			panic("auth: Private needs App.Google unset on app " + p.id + " so Google cannot sign anyone in")
 		}
 	}
 	g := &Gate{a: a, exempt: http.NewServeMux()}

@@ -105,9 +105,10 @@ func TestEnrollRefusals(t *testing.T) {
 	site := server.Site{Version: "test", Telemetry: telemetry.Disabled(slog.DiscardHandler), Gate: a.Private().Wrap}.Handler(http.NewServeMux())
 
 	signed := func(k ed25519.PrivateKey, verb, from, to, email string, at time.Time) url.Values {
-		unix, nonce := strconv.FormatInt(at.Unix(), 10), base64.RawURLEncoding.EncodeToString([]byte(rand.Text())[:nonceSize])
-		sig := ed25519.Sign(k, enrollMessage(verb, from, to, email, unix, nonce))
-		return url.Values{"verb": {verb}, "email": {email}, "time": {unix}, "nonce": {nonce}, "sig": {base64.RawURLEncoding.EncodeToString(sig)}}
+		nonce := base64.RawURLEncoding.EncodeToString([]byte(rand.Text())[:nonceSize])
+		f := url.Values{"verb": {verb}, "email": {email}, "time": {strconv.FormatInt(at.Unix(), 10)}, "nonce": {nonce}}
+		f.Set("sig", base64.RawURLEncoding.EncodeToString(ed25519.Sign(k, enrollChannel.message(from, to, f))))
+		return f
 	}
 	post := func(form url.Values, proxied bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", enrollPath, strings.NewReader(form.Encode()))
@@ -152,18 +153,18 @@ func TestEnrollRefusals(t *testing.T) {
 		if pending, err := e.Pending(t.Context(), apex, email); err != nil || pending {
 			t.Errorf("Pending(%s) = %v, %v; want false", email, pending, err)
 		}
-		if _, err := e.Mint(t.Context(), apex, email); !errors.Is(err, ErrNotPending) {
+		if _, err := e.Mint(t.Context(), Approver{origin: lab, email: email}, apex); !errors.Is(err, ErrNotPending) {
 			t.Errorf("Mint(%s) = %v, want ErrNotPending", email, err)
 		}
 	}
 	if pending, err := e.Pending(t.Context(), apex, "keyless@example.com"); err != nil || !pending {
 		t.Fatalf("Pending(keyless) = %v, %v; want true", pending, err)
 	}
-	link, err := e.Mint(t.Context(), apex, "keyless@example.com")
+	link, err := e.Mint(t.Context(), Approver{origin: lab, email: "keyless@example.com"}, apex)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Mint(t.Context(), apex, "keyless@example.com"); err != nil {
+	if _, err := e.Mint(t.Context(), Approver{origin: lab, email: "keyless@example.com"}, apex); err != nil {
 		t.Errorf("second mint in the same second: %v", err)
 	}
 	token := strings.TrimPrefix(link, apex+"/auth/link#")

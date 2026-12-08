@@ -13,7 +13,7 @@ import (
 // Schema registers auth's tables; pass it to migrate.Run before site schemas.
 var Schema = migrate.Schema{Name: "auth", Models: []any{
 	// Parse userTable's has-many foreign keys before migrating child tables.
-	&userTable{}, &passkey{}, &code{}, &ceremony{}, &sessionTable{}, &identityTable{}, &flow{}, &nativeFlow{},
+	&userTable{}, &passkey{}, &code{}, &ceremony{}, &sessionTable{}, &identityTable{}, &flow{}, &nativeFlow{}, &grantTable{},
 }}
 
 type userTable struct {
@@ -26,6 +26,7 @@ type userTable struct {
 	Ceremonies []ceremony      `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 	Sessions   []sessionTable  `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 	Identities []identityTable `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+	Grants     []grantTable    `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
 }
 
 func (userTable) TableName() string { return "auth_users" }
@@ -40,9 +41,20 @@ type sessionTable struct {
 	Origin    *string   `gorm:"index:auth_sessions_user_origin,priority:2"`
 	ClientID  *string
 	Label     *string
+	Paired    *string
 }
 
 func (sessionTable) TableName() string { return "auth_sessions" }
+
+func (s sessionTable) label() string {
+	switch {
+	case s.Paired != nil:
+		return "Paired · " + *s.Paired
+	case s.Label != nil:
+		return *s.Label
+	}
+	return ""
+}
 
 type identityTable struct {
 	UserID  pg.ID     `gorm:"not null;index:auth_identities_user"`
@@ -62,6 +74,7 @@ var Track = migrate.Track{Name: "auth", Steps: []migrate.Step{
 	{Version: 3, Name: "identities", Up: identitiesUp, Down: identitiesDown},
 	{Version: 4, Name: "hosts", Up: hostsUp, Down: hostsDown},
 	{Version: 5, Name: "apps", Up: appsUp, Down: appsDown},
+	{Version: 6, Name: "pairing", Up: pairingUp, Down: pairingDown},
 }}
 
 func accountsUp(_ context.Context, db *gorm.DB) error {
@@ -245,6 +258,33 @@ ALTER TABLE auth_sessions DROP COLUMN label, DROP COLUMN client_id;
 `).Error
 }
 
+func pairingUp(_ context.Context, db *gorm.DB) error {
+	return db.Exec(`
+CREATE TABLE auth_grants (
+	id uuid PRIMARY KEY,
+	origin text NOT NULL,
+	secret_hash bytea NOT NULL UNIQUE,
+	code text NOT NULL,
+	decoys jsonb NOT NULL,
+	device text NOT NULL,
+	ip text NOT NULL,
+	created timestamptz NOT NULL,
+	expires timestamptz NOT NULL,
+	user_id uuid REFERENCES auth_users ON DELETE CASCADE
+);
+
+ALTER TABLE auth_sessions ADD COLUMN paired text;
+`).Error
+}
+
+func pairingDown(_ context.Context, db *gorm.DB) error {
+	return db.Exec(`
+DELETE FROM auth_sessions WHERE paired IS NOT NULL;
+ALTER TABLE auth_sessions DROP COLUMN paired;
+DROP TABLE auth_grants;
+`).Error
+}
+
 // sweep runs outside address locks; SKIP LOCKED avoids waiting on active rows.
 func sweep(db *gorm.DB, library string) error {
 	now := time.Now()
@@ -257,6 +297,7 @@ func sweep(db *gorm.DB, library string) error {
 		{"DELETE FROM auth_ceremonies WHERE id IN (SELECT id FROM auth_ceremonies WHERE expires <= ? OR library <> ? FOR UPDATE SKIP LOCKED)", []any{now, library}},
 		{"DELETE FROM auth_flows WHERE id IN (SELECT id FROM auth_flows WHERE expires <= ? FOR UPDATE SKIP LOCKED)", []any{now}},
 		{"DELETE FROM auth_native_flows WHERE id IN (SELECT id FROM auth_native_flows WHERE expires <= ? FOR UPDATE SKIP LOCKED)", []any{now}},
+		{"DELETE FROM auth_grants WHERE id IN (SELECT id FROM auth_grants WHERE expires <= ? FOR UPDATE SKIP LOCKED)", []any{now}},
 	} {
 		if err := db.Exec(q.sql, q.args...).Error; err != nil {
 			return err
@@ -269,5 +310,5 @@ func (a *Auth) sweep(db *gorm.DB) error {
 	if err := sweep(db, a.library); err != nil {
 		return err
 	}
-	return db.Exec("DELETE FROM auth_sessions WHERE id IN (SELECT id FROM auth_sessions WHERE NOT (?) FOR UPDATE SKIP LOCKED)", a.lifetime.alive(time.Now())).Error
+	return db.Exec("DELETE FROM auth_sessions WHERE id IN (SELECT id FROM auth_sessions WHERE NOT (?) FOR UPDATE SKIP LOCKED)", a.alive(time.Now())).Error
 }

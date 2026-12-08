@@ -41,7 +41,7 @@
 //
 // # Modes and operator commands
 //
-// [Operator], the zero value, accepts only passkeys and CLI sign-in links.
+// [Operator], the zero value, accepts only passkeys, CLI sign-in links and, with [Config.Pair], approved pairings.
 // [Invite] also accepts emailed codes and links, but only for existing users.
 // [Open] creates a user on their first verified code or link and allows account deletion.
 // Pass a non-nil mail queue in Invite and Open modes.
@@ -59,16 +59,26 @@
 // Opening it signs the browser in and lands on the add-passkey page.
 // Add the passkey within 10 minutes of opening the link.
 // After that, an account with no other browser sign-in method must run the link command again.
-// Reset unlinks Google and revokes passkeys, sessions, codes and links on all hosts.
+// Reset unlinks Google and revokes passkeys, sessions, codes, links and approved pairings on all hosts.
 //
-// # First-key enrollment
+// # Enrollment and pairing
 //
-// [Config.Enroll] lets one requester, such as a lab site, start passkey setup for a host's [Host.Owners].
+// [Config.Enroll] lets one requester, such as a lab site, act for a host's [Host.Owners].
 // The site trusts only the requester's Ed25519 key and refuses calls through HGMX_TRUSTED_PROXY.
-// While an owner has no passkey for any RP ID, a mint returns a one-use sign-in link that expires in 2 minutes.
-// The link lands on the add-passkey page; each mint logs at Info.
 // A site sets HGMX_ENROLL_ORIGIN and HGMX_ENROLL_PUBLIC_KEY and passes [EnrollFromEnv]'s result.
 // The requester calls each site over its LAN address with the [Enroller] from [EnrollerFromEnv].
+// While an owner has no passkey for any RP ID, [Enroller.Mint] returns a one-use sign-in link that expires in 2 minutes.
+// The link lands on the add-passkey page; each mint logs at Info.
+//
+// [Config.Pair] signs in a browser that has no passkey, for any owner.
+// The sign-in page's pair spot opens [PairDialog], which shows a 4-digit code and a QR code for the requester's /pair page.
+// That page shows the code among two decoys; the right one approves the 5-minute grant, and a decoy deletes it.
+// The browser then gets a session labelled "Paired · <device>".
+// A paired session never counts as recent: it cannot change passkeys, the email or the account, or approve other pairings.
+// The requester passes the [Approver] from [Auth.Approver] to [Enroller.Mint], [Enroller.ShowPair] and [Enroller.ApprovePair].
+// On its own site it calls [Auth.ShowPair] and [Auth.ApprovePair] in process instead.
+// Whoever holds the requester's key or process can sign in to every site with Pair on.
+// Turning Pair off withdraws that and ends the site's paired sessions.
 //
 // # Session lifetime
 //
@@ -96,10 +106,15 @@
 //   - [data-ui="button"] with data-variant "primary", "secondary" or "danger": action buttons.
 //   - [data-ui="note"]: supporting text; [data-auth-problem]: error messages.
 //   - [data-auth-list] "passkeys" and "sessions": passkey and session lists.
+//   - [data-auth-pair]: the spot and the dialog's new-code button that open [PairDialog].
+//   - [data-auth-pair-dialog]: the dialog, with data-auth-pair-state naming the [PairState] shown.
+//   - [data-auth-pair-when]: one section per state; the hidden attribute hides all but the current one.
+//   - [data-auth-pair-qr]: the QR code's SVG, with 1×1 rects in [data-auth-pair-finder] and [data-auth-pair-modules] groups.
+//   - [data-auth-pair-code]: the code to choose on the requester's page.
 //
 // The old .auth and .auth-* classes stay on the same elements for one more cycle; new CSS should not target them.
 //
-// Auth serves passkey.js and loads it on the pages that need it.
+// Auth serves passkey.js and pair.js and loads them on the pages that need them.
 // The site's CSP must allow script-src 'self' and connect-src 'self'.
 // Passkeys need Chrome 129, Safari 18.4 or Firefox 119 or later.
 // Older browsers can use email codes in Invite and Open modes.
@@ -116,6 +131,7 @@
 // Keep the model's feature and safety guards, such as Codes and KeepLast.
 // Keep form methods, actions, field names and hidden next values.
 // Keep data-auth-passkey="login" or "register" buttons and their data-next.
+// Draw a data-auth-pair spot with data-next when SigninView.Pair is set.
 // Keep data-auth-link-token and data-auth-problem hooks.
 // Keep autocomplete="username webauthn" on the email input for passkey autofill.
 // Sign-out, Google sign-in and linking forms need hx-boost="false" for full-page navigation, also outside these views.
@@ -149,7 +165,7 @@ import (
 type Mode int
 
 const (
-	// Operator is the default: passkeys and CLI sign-in links only.
+	// Operator is the default: only passkeys, CLI sign-in links and, with Config.Pair, pairing.
 	Operator Mode = iota
 	// Invite adds emailed codes and links for existing users.
 	Invite
@@ -177,6 +193,11 @@ type Config struct {
 	Sessions Sessions
 	// Enroll serves POST /auth/enroll to one signed requester; nil turns it off.
 	Enroll *Enroll
+	// Pair lets a browser without a passkey sign in once an approver confirms its code.
+	// It needs every host in Operator mode with Owners.
+	// With Enroll set, the requester approves.
+	// Without it, only the site's own [Auth.ApprovePair] approves, as on the site that holds the enroll key.
+	Pair bool
 }
 
 // Sessions sets session lifetime; the zero value ends a session after 30 days unused or 90 days after sign-in.
@@ -227,23 +248,25 @@ type User struct {
 }
 
 type Auth struct {
-	db       *gorm.DB
-	mail     *mail.Queue
-	name     string
-	key      []byte
-	hosts    map[string]*host
-	rp       string
-	wa       *webauthn.WebAuthn
-	assets   *static.Server
-	script   string
-	library  string
-	google   *provider
-	tokens   *oidc.Provider
-	apps     map[string]*app
-	links    []association
-	erasure  func(tx *gorm.DB, user pg.ID) error
-	lifetime Sessions
-	enroll   *enrollment
+	db         *gorm.DB
+	mail       *mail.Queue
+	name       string
+	key        []byte
+	hosts      map[string]*host
+	rp         string
+	wa         *webauthn.WebAuthn
+	assets     *static.Server
+	script     string
+	pairScript string
+	library    string
+	google     *provider
+	tokens     *oidc.Provider
+	apps       map[string]*app
+	links      []association
+	erasure    func(tx *gorm.DB, user pg.ID) error
+	lifetime   Sessions
+	enroll     *enrollment
+	pair       bool
 }
 
 const (
@@ -267,6 +290,9 @@ const (
 
 //go:embed passkey.js
 var passkeyJS []byte
+
+//go:embed pair.js
+var pairJS []byte
 
 // Anyone adds no route-level restriction to Require.
 func Anyone(*http.Request, User) bool { return true }
@@ -304,8 +330,12 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 	if err != nil {
 		return nil, err
 	}
-	assets := static.Map(assetsPath, map[string][]byte{"passkey.js": passkeyJS})
+	if origin, ok := unowned(hosts); ok && c.Pair {
+		return nil, fmt.Errorf("auth: Config.Pair needs every host in Operator mode with Owners; host %s is not", origin)
+	}
+	assets := static.Map(assetsPath, map[string][]byte{"passkey.js": passkeyJS, "pair.js": pairJS})
 	script, _ := assets.URL("passkey.js")
+	pairScript, _ := assets.URL("pair.js")
 	var google *provider
 	if c.Google != nil {
 		google = newProvider(googleKind, googleIssuer, c.Google.ClientID, c.Google.ClientSecret)
@@ -320,23 +350,25 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 		_, tokens = discover(googleIssuer)
 	}
 	a := &Auth{
-		db:       db,
-		mail:     q,
-		name:     c.Name,
-		key:      bytes.Clone(c.Key),
-		hosts:    hosts,
-		rp:       rp,
-		wa:       wa,
-		assets:   assets,
-		script:   script,
-		library:  library(),
-		google:   google,
-		tokens:   tokens,
-		apps:     apps,
-		links:    associations(c.Hosts),
-		erasure:  c.Erase,
-		lifetime: c.Sessions,
-		enroll:   enroll,
+		db:         db,
+		mail:       q,
+		name:       c.Name,
+		key:        bytes.Clone(c.Key),
+		hosts:      hosts,
+		rp:         rp,
+		wa:         wa,
+		assets:     assets,
+		script:     script,
+		pairScript: pairScript,
+		library:    library(),
+		google:     google,
+		tokens:     tokens,
+		apps:       apps,
+		links:      associations(c.Hosts),
+		erasure:    c.Erase,
+		lifetime:   c.Sessions,
+		enroll:     enroll,
+		pair:       c.Pair,
 	}
 	if err := a.verifiers(c.Name); err != nil {
 		return nil, err
@@ -429,6 +461,14 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	}
 	if a.enroll != nil {
 		handle("POST "+enrollPath, a.enrollRequest)
+	}
+	if a.pair {
+		handle("POST "+pairPath, a.createPair)
+		handle("GET "+pairPath, a.pollPair)
+		handle("POST "+pairFinishPath, a.finishPair)
+		if a.enroll != nil {
+			handle("POST "+pairSignedPath, a.pairRequest)
+		}
 	}
 	if len(a.apps) > 0 {
 		a.mountAssociations(mux)

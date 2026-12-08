@@ -526,9 +526,7 @@ func (s *authService) ListSessions(ctx context.Context, _ *authv1.ListSessionsRe
 			SeenAt:    timestamppb.New(r.Seen),
 			ExpiresAt: timestamppb.New(s.a.lifetime.end(r.Expires, r.Seen)),
 			Current:   r.ID == c.session.id,
-		}
-		if r.Label != nil {
-			item.Label = *r.Label
+			Label:     r.label(),
 		}
 		if r.ClientID != nil {
 			item.Kind = s.a.apps[*r.ClientID].kind

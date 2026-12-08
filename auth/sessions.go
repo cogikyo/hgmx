@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 
 	"github.com/cogikyo/hgmx/clientip"
 	"github.com/cogikyo/hgmx/pg"
@@ -28,16 +29,18 @@ type session struct {
 	seen    time.Time
 	expires time.Time
 	user    User
+	paired  bool
 }
 
-func (s session) recent() bool { return time.Since(s.created) <= recent }
+func (s session) recent() bool { return !s.paired && time.Since(s.created) <= recent }
 
 type caller struct {
-	host  *host
-	app   *app
-	token string
-	label *string
-	ip    string
+	host   *host
+	app    *app
+	token  string
+	label  *string
+	paired *string
+	ip     string
 }
 
 func browser(r *http.Request, h *host) caller {
@@ -66,8 +69,8 @@ func hash(token string) []byte {
 	return sum[:]
 }
 
-func setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
-	http.SetCookie(w, &http.Cookie{
+func cookie(name, value string, life time.Duration) *http.Cookie {
+	return &http.Cookie{
 		Name:     name,
 		Value:    value,
 		Path:     "/",
@@ -75,7 +78,11 @@ func setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
 		Secure:   true,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-	})
+	}
+}
+
+func setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
+	http.SetCookie(w, cookie(name, value, life))
 }
 
 func remember(w http.ResponseWriter, token string, life time.Duration) {
@@ -203,6 +210,14 @@ func (w *unshared) Flush() { w.FlushError() }
 
 func (w *unshared) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// alive matches sessions that still sign in; with Pair off, that excludes paired sessions.
+func (a *Auth) alive(now time.Time) clause.Expr {
+	if a.pair {
+		return a.lifetime.alive(now)
+	}
+	return gorm.Expr("paired IS NULL AND ?", a.lifetime.alive(now))
+}
+
 func (a *Auth) renew(w http.ResponseWriter, r *http.Request, s session) bool {
 	life := a.lifetime.renewal()
 	now := time.Now()
@@ -211,7 +226,7 @@ func (a *Auth) renew(w http.ResponseWriter, r *http.Request, s session) bool {
 	if !a.lifetime.Rolling || !s.expires.Before(due) || err != nil {
 		return false
 	}
-	res := a.db.WithContext(r.Context()).Exec("UPDATE auth_sessions SET expires = ? WHERE id = ? AND expires < ? AND ?", now.Add(life), s.id, due, a.lifetime.alive(now))
+	res := a.db.WithContext(r.Context()).Exec("UPDATE auth_sessions SET expires = ? WHERE id = ? AND expires < ? AND ?", now.Add(life), s.id, due, a.alive(now))
 	if res.Error != nil {
 		panic(res.Error)
 	}
@@ -227,7 +242,7 @@ func (a *Auth) see(ctx context.Context, s session) (session, error) {
 	if now.Sub(s.seen) < seenEvery {
 		return s, nil
 	}
-	res := a.db.WithContext(ctx).Exec("UPDATE auth_sessions SET seen = ? WHERE id = ? AND seen < ? AND ?", now, s.id, now.Add(-seenEvery), a.lifetime.alive(now))
+	res := a.db.WithContext(ctx).Exec("UPDATE auth_sessions SET seen = ? WHERE id = ? AND seen < ? AND ?", now, s.id, now.Add(-seenEvery), a.alive(now))
 	if res.RowsAffected == 1 {
 		s.seen = now
 	}
@@ -256,13 +271,14 @@ func (a *Auth) lookup(db *gorm.DB, c caller) (session, error) {
 		Email       string
 		Username    string
 		UserCreated time.Time
+		Paired      bool
 	}
 	err := db.Raw(`
-SELECT s.id, s.created, s.seen, s.expires, u.id AS user_id, coalesce(u.email, '') AS email, coalesce(u.username, '') AS username, u.created AS user_created
+SELECT s.id, s.created, s.seen, s.expires, s.paired IS NOT NULL AS paired, u.id AS user_id, coalesce(u.email, '') AS email, coalesce(u.username, '') AS username, u.created AS user_created
 FROM auth_sessions s JOIN auth_users u ON u.id = s.user_id
 WHERE s.token_hash = ? AND s.origin = ? AND s.client_id IS NOT DISTINCT FROM ? AND ?`,
-		hash(c.token), c.host.origin, c.client(), a.lifetime.alive(now)).Take(&row).Error
-	s := session{id: row.ID, created: row.Created, seen: row.Seen, expires: row.Expires, user: User{ID: row.UserID, Email: row.Email, Username: row.Username, Created: row.UserCreated}}
+		hash(c.token), c.host.origin, c.client(), a.alive(now)).Take(&row).Error
+	s := session{id: row.ID, created: row.Created, seen: row.Seen, expires: row.Expires, paired: row.Paired, user: User{ID: row.UserID, Email: row.Email, Username: row.Username, Created: row.UserCreated}}
 	return s, err
 }
 
@@ -324,8 +340,8 @@ func startSession(tx *gorm.DB, c caller, user pg.ID) (string, error) {
 	}
 	now := time.Now()
 	t := token()
-	err := tx.Exec("INSERT INTO auth_sessions (id, user_id, token_hash, origin, client_id, label, created, seen, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		pg.NewID(), user, hash(t), c.host.origin, c.client(), c.label, now, now, now.Add(sessionLife)).Error
+	err := tx.Exec("INSERT INTO auth_sessions (id, user_id, token_hash, origin, client_id, label, paired, created, seen, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+		pg.NewID(), user, hash(t), c.host.origin, c.client(), c.label, c.paired, now, now, now.Add(sessionLife)).Error
 	return t, err
 }
 
@@ -361,8 +377,8 @@ func (a *Auth) signoutOthers(w http.ResponseWriter, r *http.Request, h *host) {
 func (a *Auth) sessions(db *gorm.DB, h *host, user pg.ID) ([]sessionTable, error) {
 	var rows []sessionTable
 	now := time.Now()
-	err := db.Raw("SELECT id, client_id, label, created, seen, expires FROM auth_sessions WHERE user_id = ? AND origin = ? AND ? ORDER BY seen DESC, id",
-		user, h.origin, a.lifetime.alive(now)).Scan(&rows).Error
+	err := db.Raw("SELECT id, client_id, label, paired, created, seen, expires FROM auth_sessions WHERE user_id = ? AND origin = ? AND ? ORDER BY seen DESC, id",
+		user, h.origin, a.alive(now)).Scan(&rows).Error
 	return slices.DeleteFunc(rows, func(r sessionTable) bool { return r.ClientID != nil && a.apps[*r.ClientID] == nil }), err
 }
 
