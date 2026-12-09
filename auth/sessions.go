@@ -213,12 +213,15 @@ func (w *unshared) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 // alive matches sessions that still sign in; with Pair off, that excludes paired sessions.
 func (a *Auth) alive(now time.Time) clause.Expr {
 	if a.pair {
-		return a.lifetime.alive(now)
+		return gorm.Expr("(paired IS NULL OR created > ?) AND ?", now.Add(-pairedLife), a.lifetime.alive(now))
 	}
 	return gorm.Expr("paired IS NULL AND ?", a.lifetime.alive(now))
 }
 
 func (a *Auth) renew(w http.ResponseWriter, r *http.Request, s session) bool {
+	if s.paired {
+		return false
+	}
 	life := a.lifetime.renewal()
 	now := time.Now()
 	due := now.Add(life - seenEvery)
@@ -275,8 +278,8 @@ func (a *Auth) lookup(db *gorm.DB, c caller) (session, error) {
 	}
 	err := db.Raw(`
 SELECT s.id, s.created, s.seen, s.expires, s.paired IS NOT NULL AS paired, u.id AS user_id, coalesce(u.email, '') AS email, coalesce(u.username, '') AS username, u.created AS user_created
-FROM auth_sessions s JOIN auth_users u ON u.id = s.user_id
-WHERE s.token_hash = ? AND s.origin = ? AND s.client_id IS NOT DISTINCT FROM ? AND ?`,
+FROM (SELECT * FROM auth_sessions WHERE token_hash = ? AND origin = ? AND client_id IS NOT DISTINCT FROM ? AND ?) s
+JOIN auth_users u ON u.id = s.user_id`,
 		hash(c.token), c.host.origin, c.client(), a.alive(now)).Take(&row).Error
 	s := session{id: row.ID, created: row.Created, seen: row.Seen, expires: row.Expires, paired: row.Paired, user: User{ID: row.UserID, Email: row.Email, Username: row.Username, Created: row.UserCreated}}
 	return s, err
@@ -339,9 +342,13 @@ func startSession(tx *gorm.DB, c caller, user pg.ID) (string, error) {
 		return "", err
 	}
 	now := time.Now()
+	life := sessionLife
+	if c.paired != nil {
+		life = pairedLife
+	}
 	t := token()
 	err := tx.Exec("INSERT INTO auth_sessions (id, user_id, token_hash, origin, client_id, label, paired, created, seen, expires) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-		pg.NewID(), user, hash(t), c.host.origin, c.client(), c.label, c.paired, now, now, now.Add(sessionLife)).Error
+		pg.NewID(), user, hash(t), c.host.origin, c.client(), c.label, c.paired, now, now, now.Add(life)).Error
 	return t, err
 }
 

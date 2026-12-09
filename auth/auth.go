@@ -74,6 +74,7 @@
 // The sign-in page's pair spot opens [PairDialog], which shows a 4-digit code and a QR code for the requester's /pair page.
 // That page shows the code among two decoys; the right one approves the 5-minute grant, and a decoy deletes it.
 // The browser then gets a session labelled "Paired · <device>".
+// It expires 30 days after pairing and never renews.
 // A paired session never counts as recent: it cannot change passkeys, the email or the account, or approve other pairings.
 // The requester passes the [Approver] from [Auth.Approver] to [Enroller.Mint], [Enroller.ShowPair] and [Enroller.ApprovePair].
 // On its own site it calls [Auth.ShowPair] and [Auth.ApprovePair] in process instead.
@@ -233,7 +234,14 @@ func (s Sessions) alive(now time.Time) clause.Expr {
 	return gorm.Expr("seen > ? AND expires > ?", now.Add(-s.idle()), now)
 }
 
-func (s Sessions) end(expires, seen time.Time) time.Time {
+func (s Sessions) end(created, seen, expires time.Time, paired bool) time.Time {
+	if paired {
+		end := created.Add(pairedLife)
+		if idle := seen.Add(s.idle()); idle.Before(end) {
+			return idle
+		}
+		return end
+	}
 	if s.Rolling {
 		return seen.Add(s.idle())
 	}
@@ -287,6 +295,7 @@ const (
 	retention    = 25 * time.Hour
 	idleLife     = 30 * 24 * time.Hour
 	sessionLife  = 90 * 24 * time.Hour
+	pairedLife   = 30 * 24 * time.Hour
 	seenEvery    = time.Hour
 	cookieCap    = 400 * 24 * time.Hour
 )

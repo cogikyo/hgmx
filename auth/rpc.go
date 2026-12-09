@@ -104,7 +104,7 @@ func (s *authService) grant(ctx context.Context, c caller, token string) (*authv
 	if err != nil {
 		return nil, err
 	}
-	return &authv1.SessionGrant{Token: token, ExpiresAt: timestamppb.New(s.a.lifetime.end(cur.expires, cur.seen)), Account: acc}, nil
+	return &authv1.SessionGrant{Token: token, ExpiresAt: timestamppb.New(s.a.lifetime.end(cur.created, cur.seen, cur.expires, cur.paired)), Account: acc}, nil
 }
 
 func (a *Auth) protoAccount(ctx context.Context, c caller, s session) (*authv1.Account, error) {
@@ -524,7 +524,7 @@ func (s *authService) ListSessions(ctx context.Context, _ *authv1.ListSessionsRe
 			Kind:      authv1.ClientKind_CLIENT_KIND_BROWSER,
 			CreatedAt: timestamppb.New(r.Created),
 			SeenAt:    timestamppb.New(r.Seen),
-			ExpiresAt: timestamppb.New(s.a.lifetime.end(r.Expires, r.Seen)),
+			ExpiresAt: timestamppb.New(s.a.lifetime.end(r.Created, r.Seen, r.Expires, r.Paired != nil)),
 			Current:   r.ID == c.session.id,
 			Label:     r.label(),
 		}

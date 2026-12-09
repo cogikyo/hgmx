@@ -35,7 +35,8 @@ func TestPairing(t *testing.T) {
 	}
 	a, err := New(db, nil, Config{
 		Name: "Test", Key: []byte(strings.Repeat("k", 32)), Pair: true, Enroll: &Enroll{Origin: lab, Key: pub},
-		Hosts: []Host{{Origin: apex, Owners: owners, Layout: func(_ *http.Request, _ string, body templ.Component) templ.Component { return body }}},
+		Sessions: Sessions{Idle: 90 * day, Rolling: true},
+		Hosts:    []Host{{Origin: apex, Owners: owners, Layout: func(_ *http.Request, _ string, body templ.Component) templ.Component { return body }}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +132,17 @@ func TestPairing(t *testing.T) {
 		t.Errorf("paired session with Pair off: lookup err %v, want ErrNotFound", err)
 	}
 	a.pair = true
+	if session.MaxAge != int((30*day).Seconds()) || s.expires.Sub(s.created) != 30*day {
+		t.Errorf("paired cookie MaxAge %d, stored lifetime %s; want 30 days", session.MaxAge, s.expires.Sub(s.created))
+	}
+	aged(t, a, session, 29*day, time.Hour)
+	if res := gated(t, a, session, ""); !served(res) || renewed(res) != nil {
+		t.Error("29-day-old paired session should sign in without renewing")
+	}
+	aged(t, a, session, 30*day+time.Second, time.Hour)
+	if res := gated(t, a, session, ""); res.StatusCode != http.StatusSeeOther {
+		t.Errorf("paired session older than 30 days: got %d, want redirect to sign-in", res.StatusCode)
+	}
 
 	_, g = begin()
 	if err := a.ApprovePair(t.Context(), by, g.ID.String(), g.Decoys.V[0]); !errors.Is(err, ErrPairCode) {

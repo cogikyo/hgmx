@@ -262,7 +262,7 @@ func (a *Auth) finishPair(w http.ResponseWriter, r *http.Request, h *host) {
 	}
 	slog.InfoContext(r.Context(), "auth: pairing redeemed", "origin", h.origin, "email", v.user.Email, "user", v.user.ID, "device", device)
 	setPairCookie(w, "", -time.Second)
-	remember(w, v.token, sessionLife)
+	remember(w, v.token, pairedLife)
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
