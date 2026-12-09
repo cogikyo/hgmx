@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"errors"
 	"io"
@@ -12,12 +13,17 @@ import (
 
 	"github.com/a-h/templ"
 
+	"github.com/cogikyo/hgmx/credential"
 	"github.com/cogikyo/hgmx/migrate"
 	"github.com/cogikyo/hgmx/pg"
 	"github.com/cogikyo/hgmx/pg/pgtest"
 )
 
 func TestPairing(t *testing.T) {
+	const lab = "https://lab.example.com"
+	pub, key, _ := ed25519.GenerateKey(nil)
+	t.Setenv("HGMX_ENROLL_KEY", b64(key.Seed()))
+	t.Setenv("CREDENTIALS_DIRECTORY", "")
 	t.Setenv("PGDATABASE", "pgtest")
 	db := pgtest.Open(t)
 	if err := migrate.Command(t.Context(), db, []migrate.Track{Track}, []string{"up"}, io.Discard); err != nil {
@@ -28,7 +34,7 @@ func TestPairing(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := New(db, nil, Config{
-		Name: "Test", Key: []byte(strings.Repeat("k", 32)), Pair: true,
+		Name: "Test", Key: []byte(strings.Repeat("k", 32)), Pair: true, Enroll: &Enroll{Origin: lab, Key: pub},
 		Hosts: []Host{{Origin: apex, Owners: owners, Layout: func(_ *http.Request, _ string, body templ.Component) templ.Component { return body }}},
 	})
 	if err != nil {
@@ -145,4 +151,43 @@ func TestPairing(t *testing.T) {
 	}
 	expire(g)
 	refused("expired approved grant", serve("POST", pairFinishPath, k))
+
+	sent := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sent <- string(body)
+		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		mux.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	t.Setenv("HGMX_ENROLL_SITES", apex+"="+srv.URL)
+	var secrets credential.Registry
+	e, err := EnrollerFromEnv(lab, secrets.Declare(EnrollCredential, credential.Always, "site"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	k, g = begin()
+	if err := e.ApprovePair(t.Context(), Approver{origin: lab, email: "owner@example.com"}, apex, g.ID.String(), g.Code); err != nil {
+		t.Fatal(err)
+	}
+	if got := poll(k); got != PairApproved {
+		t.Fatalf("signed approval polls %q, want approved", got)
+	}
+	replay := httptest.NewRequest("POST", apex+pairSignedPath, strings.NewReader(<-sent))
+	replay.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, replay)
+	if w.Code != http.StatusForbidden {
+		t.Errorf("replayed pair-approve answered %d, want 403", w.Code)
+	}
+
+	h := at(a, apex)
+	for h.polls.allow("192.0.2.1") {
+	}
+	for h.pairs.allow("192.0.2.1") {
+	}
+	res = serve("POST", pairFinishPath, k)
+	if session := cookie(res, sessionCookie); res.StatusCode != http.StatusSeeOther || session == nil {
+		t.Errorf("finish with the poll budget spent answered %d with session cookie %v, want 303 and a session", res.StatusCode, session)
+	}
 }
