@@ -107,10 +107,12 @@
 //   - [data-ui="note"]: supporting text; [data-auth-problem]: error messages.
 //   - [data-auth-list] "passkeys" and "sessions": passkey and session lists.
 //   - [data-auth-pair]: the spot and the dialog's new-code button that open [PairDialog].
+//   - [data-auth-pair-inline]: on the spot, opens the dialog non-modally so the page stays usable.
 //   - [data-auth-pair-dialog]: the dialog, with data-auth-pair-state naming the [PairState] shown.
 //   - [data-auth-pair-when]: one section per state; the hidden attribute hides all but the current one.
 //   - [data-auth-pair-qr]: the QR code's SVG, with 1×1 rects in [data-auth-pair-finder] and [data-auth-pair-modules] groups.
 //   - [data-auth-pair-code]: the code to choose on the requester's page.
+//   - auth-pair: a bubbling event from the dialog on open and each state change, with detail.state and detail.code.
 //
 // The old .auth and .auth-* classes stay on the same elements for one more cycle; new CSS should not target them.
 //
@@ -132,6 +134,7 @@
 // Keep form methods, actions, field names and hidden next values.
 // Keep data-auth-passkey="login" or "register" buttons and their data-next.
 // Draw a data-auth-pair spot with data-next when SigninView.Pair is set.
+// To draw the pairing QR and code in the page, add data-auth-pair-inline and read the dialog's hooks or auth-pair events.
 // Keep data-auth-link-token and data-auth-problem hooks.
 // Keep autocomplete="username webauthn" on the email input for passkey autofill.
 // Sign-out, Google sign-in and linking forms need hx-boost="false" for full-page navigation, also outside these views.

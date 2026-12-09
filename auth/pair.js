@@ -1,14 +1,20 @@
 const states = ["waiting", "approved", "expired", "throttled"];
 
 let watching;
-let opener;
 let busy = false;
+
+function announce(dialog) {
+  const code = dialog.querySelector("[data-auth-pair-code]")?.textContent ?? "";
+  const detail = { state: dialog.dataset.authPairState, code };
+  dialog.dispatchEvent(new CustomEvent("auth-pair", { bubbles: true, detail }));
+}
 
 function show(dialog, state) {
   dialog.dataset.authPairState = state;
   for (const section of dialog.querySelectorAll("[data-auth-pair-when]")) {
     section.hidden = section.dataset.authPairWhen !== state;
   }
+  announce(dialog);
 }
 
 async function status(signal) {
@@ -30,42 +36,64 @@ async function status(signal) {
 function watch(dialog) {
   const controller = new AbortController();
   watching = controller;
-  dialog.addEventListener("close", () => controller.abort(), { once: true });
+  dialog.addEventListener("close", () => controller.abort(), { once: true, signal: controller.signal });
+  const stopped = () => controller.signal.aborted || !dialog.isConnected || !dialog.open;
   const tick = async () => {
-    if (controller.signal.aborted || !dialog.isConnected) return;
+    if (stopped()) return;
     const state = await status(controller.signal);
-    if (controller.signal.aborted || !dialog.isConnected) return;
+    if (stopped()) return;
     if (state === "waiting") {
       setTimeout(tick, 2000);
       return;
     }
     controller.abort();
     show(dialog, states.includes(state) ? state : "expired");
-    if (state === "approved") dialog.querySelector("[data-auth-pair-finish]")?.submit();
+    if (state === "approved" && dialog.open) dialog.querySelector("[data-auth-pair-finish]")?.submit();
   };
   setTimeout(tick, 2000);
 }
 
+// Refills in place so the aria-live region announces the new code.
+function refill(dialog, fresh) {
+  const live = dialog.querySelector("[aria-live]");
+  const focused = live.contains(document.activeElement);
+  live.replaceChildren(...fresh.querySelector("[aria-live]").childNodes);
+  dialog.dataset.authPairState = fresh.dataset.authPairState;
+  if (focused) dialog.querySelector("form[method=dialog] button")?.focus();
+}
+
+function place(spot, dialog) {
+  document.adoptNode(dialog);
+  const old = document.querySelector("[data-auth-pair-dialog]");
+  if (old) old.replaceWith(dialog);
+  else (spot.closest("[data-auth]") ?? document.body).append(dialog);
+  if (!spot.hasAttribute("data-auth-pair-inline")) {
+    dialog.showModal();
+    return;
+  }
+  const focused = document.activeElement;
+  dialog.show();
+  if (!dialog.contains(document.activeElement)) focused?.focus({ preventScroll: true });
+}
+
 async function open(spot) {
-  watching?.abort();
   const from = spot.closest("[data-auth-pair-dialog]");
-  if (!from) opener = spot;
+  if (!from && document.querySelector("[data-auth-pair-dialog]")?.open) return;
+  watching?.abort();
   const res = await fetch("/auth/pair", {
     method: "POST",
     headers: { Accept: "text/html" },
     body: new URLSearchParams({ next: spot.dataset.next ?? "" }),
   });
-  const dialog = new DOMParser()
+  const fresh = new DOMParser()
     .parseFromString(await res.text(), "text/html")
     .querySelector("[data-auth-pair-dialog]");
-  if (!dialog) throw new Error(res.statusText);
+  if (!fresh) throw new Error(res.statusText);
   if (from && !from.open) return;
-  document.adoptNode(dialog);
-  const old = document.querySelector("[data-auth-pair-dialog]");
-  if (old) old.replaceWith(dialog);
-  else (spot.closest("[data-auth]") ?? document.body).append(dialog);
-  if (from) opener?.focus();
-  dialog.showModal();
+  const dialog = from ?? fresh;
+  if (from) refill(from, fresh);
+  else place(spot, fresh);
+  announce(dialog);
   if (dialog.dataset.authPairState === "waiting") watch(dialog);
 }
 
