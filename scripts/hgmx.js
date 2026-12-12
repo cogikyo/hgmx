@@ -26,7 +26,9 @@
       }
     },
     htmx_before_swap: (elt, { ctx, tasks }) => {
-      if (!navigation(ctx.request) || !matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      if (!navigation(ctx.request)) return;
+      let tab = ctx.request.headers["HX-Boosted"] && elt?.closest?.("#mobile-bookmarks a");
+      if (!tab && !matchMedia("(prefers-reduced-motion: reduce)").matches) return;
       for (const task of tasks) task.swapSpec.transition = false;
     },
     htmx_after_swap: (elt, { ctx }) => {
