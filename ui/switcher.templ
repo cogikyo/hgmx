@@ -1,0 +1,33 @@
+package ui
+
+type App struct {
+	Name string
+	Href string
+	Mark templ.Component
+}
+
+type Switcher []App
+
+func (s Switcher) Trigger() templ.Attributes {
+	if len(s) == 0 {
+		return nil
+	}
+	return templ.Attributes{
+		"aria-controls":     "hgmx-switcher",
+		"aria-description":  "Press Down Arrow to switch apps.",
+		"aria-keyshortcuts": "ArrowDown",
+	}
+}
+
+templ (s Switcher) Links() {
+	if len(s) > 0 {
+		<nav id="hgmx-switcher" popover="auto" aria-label="Apps">
+			for _, app := range s {
+				<a href={ app.Href } hx-boost="false">
+					<span aria-hidden="true">@app.Mark</span>
+					{ app.Name }
+				</a>
+			}
+		</nav>
+	}
+}

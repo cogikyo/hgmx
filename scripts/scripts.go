@@ -24,6 +24,8 @@ var (
 	hyperscript []byte
 	//go:embed vendor/motion.min.js
 	motion []byte
+	//go:embed switcher.js
+	switcher []byte
 )
 
 // Path is the mount prefix; keep it in the request path.
@@ -49,6 +51,7 @@ const (
 	Hyperscript
 	// Motion provides the global Motion object, not ES module exports.
 	Motion
+	Switcher
 )
 
 // Boost is the hx-boost:inherited value for [Navigation].
@@ -63,6 +66,7 @@ var files = [...]struct {
 	Navigation:  {"hgmx.js", hgmx},
 	Hyperscript: {"hyperscript.min.js", hyperscript},
 	Motion:      {"motion.min.js", motion},
+	Switcher:    {"switcher.js", switcher},
 }
 
 // Handler serves the selected scripts and their matching HTML tags.
