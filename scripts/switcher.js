@@ -21,18 +21,28 @@
     cancel();
     const apps = links();
     if (!home.isConnected || !apps) return;
-    home.focus({ preventScroll: true });
+    home.focus({ preventScroll: true, focusVisible: false });
     apps.showPopover({ source: home });
-    apps.querySelector("a").focus();
+    return apps;
   }
 
   document.addEventListener("keydown", e => {
     cancel();
-    if (e.key !== "ArrowDown" || modified(e) || e.defaultPrevented) return;
-    const home = e.target.closest(trigger);
-    if (!home || !links()) return;
+    const down = e.key === "ArrowDown";
+    if ((!down && e.key !== "ArrowUp") || modified(e) || e.defaultPrevented) return;
+    const link = e.target.closest("a");
+    if (!link) return;
+    if (down && link.matches(trigger)) {
+      const apps = open(link);
+      if (!apps) return;
+      e.preventDefault();
+      apps.querySelector("a").focus();
+      return;
+    }
+    if (link.parentElement !== links()) return;
     e.preventDefault();
-    open(home);
+    const next = down ? link.nextElementSibling : link.previousElementSibling;
+    next?.focus();
   });
 
   document.addEventListener("pointerdown", e => {
@@ -97,8 +107,7 @@
   }
 
   document.addEventListener("scroll", e => {
-    const home = press?.home ?? pending?.home;
-    if (home && e.target.contains(home)) cancel();
+    if (e.target === document || e.target.querySelector(trigger)) reset();
   }, true);
   for (const event of ["pointercancel", "dragstart", "submit"]) {
     document.addEventListener(event, cancel, true);
