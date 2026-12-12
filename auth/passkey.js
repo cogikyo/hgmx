@@ -13,6 +13,7 @@ class Problem extends Error {}
 async function post(url, body, signal) {
   const res = await fetch(url, {
     method: "POST",
+    mode: "same-origin",
     headers: { Accept: "application/json", "Content-Type": "application/json" },
     body,
     signal,
@@ -33,12 +34,15 @@ async function signIn(mediation, signal) {
   await post("/auth/passkey/finish", JSON.stringify(credential.toJSON()));
 }
 
-async function register() {
-  const { publicKey } = await post("/auth/account/passkeys/begin");
+async function register(token) {
+  const invite = token !== undefined;
+  const path = invite ? "/auth/invite" : "/auth/account/passkeys";
+  const { publicKey } = await post(`${path}/begin`, invite ? JSON.stringify({ token }) : undefined);
   const credential = await navigator.credentials.create({
     publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(publicKey),
   });
-  await post("/auth/account/passkeys/finish", JSON.stringify(credential.toJSON()));
+  const data = credential.toJSON();
+  await post(`${path}/finish`, JSON.stringify(invite ? { token, credential: data } : data));
 }
 
 function show(el, err) {
@@ -86,6 +90,11 @@ document.addEventListener("click", async (event) => {
   autofill = undefined;
   button.disabled = true;
   try {
+    if (button.dataset.authPasskey === "invite") {
+      await register(location.hash.slice(1));
+      location.replace(button.dataset.next);
+      return;
+    }
     if (button.dataset.authPasskey === "register") await register();
     else await signIn();
     location.assign(button.dataset.next || "/");

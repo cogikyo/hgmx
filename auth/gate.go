@@ -48,10 +48,14 @@ func (g *Gate) Patterns() []string {
 	return slices.Clone(g.patterns)
 }
 
-// Wrap serves exempt routes directly and everything else through Require with [Anyone].
+// Wrap serves exempt routes directly and keeps guests out of the site mux.
 // Set it as server.Site.Gate.
 func (g *Gate) Wrap(app http.Handler) http.Handler {
-	gated := g.a.Require(Anyone, app)
+	allow := Anyone
+	if g.a.guests != nil {
+		allow = g.a.Owner
+	}
+	gated := g.a.Require(allow, app)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, p := g.exempt.Handler(r); p != "" {
 			gateprobe.Mark(r, g, true)

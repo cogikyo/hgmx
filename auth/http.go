@@ -83,7 +83,7 @@ func (a *Auth) signedIn(w http.ResponseWriter, r *http.Request, h *host, back st
 	switch {
 	case !ok:
 		toSignin(w, r, h, back)
-	case !h.admits(s.user):
+	case !a.allowed(r, h, s.user):
 		a.forbid(w, r, h, s.user)
 	default:
 		a.touch(r, s)

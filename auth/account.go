@@ -246,7 +246,7 @@ func (a *Auth) saveUsername(ctx context.Context, c caller, s session, raw string
 		}
 		u := cur.user
 		u.Username = name
-		if !c.host.admits(u) {
+		if a.guests == nil && !c.host.admits(u) {
 			return errDenied
 		}
 		return tx.Exec("UPDATE auth_users SET username = ? WHERE id = ?", name, u.ID).Error

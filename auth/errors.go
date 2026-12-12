@@ -92,7 +92,8 @@ var reasons = map[error]reason{
 		text:        "Confirm deleting your account.",
 		browserText: "Tick the box to confirm deleting your account.",
 	},
-	ErrPairGone: {status: http.StatusGone, code: connect.CodeNotFound, text: "That code expired or was already used. Show a new one."},
+	ErrPairGone:      {status: http.StatusGone, code: connect.CodeNotFound, text: "That code expired or was already used. Show a new one."},
+	ErrInviteRefused: {status: http.StatusGone, code: connect.CodeNotFound, text: "This invitation isn't valid. Ask for a new link."},
 }
 
 func reasonOf(err error) (reason, bool) {

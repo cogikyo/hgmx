@@ -102,7 +102,7 @@
 // # Styling and browser support
 //
 // Auth ships no CSS; package ui's sheet and any site CSS style it through these hooks:
-//   - [data-auth]: page roots (signin, code, link, passkey, email, account, continue or forbidden).
+//   - [data-auth]: page roots (signin, code, link, invite, passkey, email, account, continue or forbidden).
 //   - [data-ui="field"]: field wrappers, including the delete confirmation.
 //   - [data-ui="button"] with data-variant "primary", "secondary" or "danger": action buttons.
 //   - [data-ui="note"]: supporting text; [data-auth-problem]: error messages.
@@ -278,6 +278,7 @@ type Auth struct {
 	lifetime   Sessions
 	enroll     *enrollment
 	pair       bool
+	guests     *GuestAccess
 }
 
 const (
@@ -318,6 +319,9 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 	hosts, rp, err := c.check()
 	if err != nil {
 		return nil, err
+	}
+	if c.Hosts[0].Guests != nil && q != nil {
+		return nil, errors.New("auth: Guests requires a nil mail queue")
 	}
 	origins := make([]string, 0, len(hosts))
 	for _, h := range hosts {
@@ -382,6 +386,9 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 		enroll:     enroll,
 		pair:       c.Pair,
 	}
+	if g := c.Hosts[0].Guests; g != nil {
+		a.guests = new(*g)
+	}
 	if err := a.verifiers(c.Name); err != nil {
 		return nil, err
 	}
@@ -414,6 +421,18 @@ func (c Config) check() (map[string]*host, string, error) {
 	}
 	if err := c.Sessions.check(); err != nil {
 		return nil, "", err
+	}
+	for _, h := range c.Hosts {
+		if g := h.Guests; g != nil {
+			switch {
+			case len(c.Hosts) != 1 || h.Mode != Operator || len(h.Owners.emails) == 0 || h.Allow != nil:
+				return nil, "", errors.New("auth: Guests needs one Operator host with Owners and no Allow")
+			case c.Google != nil || len(h.Apps) != 0:
+				return nil, "", errors.New("auth: Guests cannot use Google or native apps")
+			case g.Pending == nil || g.Activate == nil || g.Allow == nil || next(g.Next) != g.Next:
+				return nil, "", errors.New("auth: Guests needs Pending, Activate, Allow and a local Next path")
+			}
+		}
 	}
 	return parseHosts(c.Hosts)
 }
@@ -455,6 +474,11 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	handle("POST /auth/passkey/finish", a.loginFinish)
 	handle("GET /auth/link", a.showLink)
 	handle("POST /auth/link", a.redeemLink)
+	if a.guests != nil {
+		handle("GET "+invitePath, a.showInvite)
+		handle("POST "+invitePath+"/begin", a.inviteBegin)
+		handle("POST "+invitePath+"/finish", a.inviteFinish)
+	}
 	handle("POST /auth/signout", a.signout)
 	handle("GET "+accountPath, a.account)
 	handle("GET "+addPath, a.addPage)
@@ -529,7 +553,7 @@ func (a *Auth) Require(allow func(*http.Request, User) bool, handler http.Handle
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), sessionKey{}, cached{h, s}))
-		if !h.admits(s.user) || !allow(r, s.user) {
+		if !a.allowed(r, h, s.user) || !allow(r, s.user) {
 			a.forbid(w, r, h, s.user)
 			return
 		}
@@ -548,13 +572,13 @@ func (a *Auth) User(r *http.Request) (User, bool) {
 		return User{}, false
 	}
 	if s, ok := checked(r, h); ok {
-		if !h.admits(s.user) {
+		if !a.allowed(r, h, s.user) {
 			return User{}, false
 		}
 		return s.user, true
 	}
 	s, ok := a.session(r, h)
-	if !ok || !h.admits(s.user) {
+	if !ok || !a.allowed(r, h, s.user) {
 		return User{}, false
 	}
 	a.touch(r, s)

@@ -63,13 +63,21 @@ func (c caller) proves(origin string) bool {
 	return c.app == nil || slices.Contains(c.app.origins, origin)
 }
 
+func (c caller) ceremonyID(t string) []byte {
+	id := hash(t)
+	if c.invite != nil {
+		id = append(id, c.invite.UUID[:]...)
+	}
+	return id
+}
+
 func (a *Auth) saveCeremony(ctx context.Context, c caller, kind string, user, from *pg.ID, s *webauthn.SessionData) (string, error) {
 	db := a.db.WithContext(ctx)
 	if err := a.sweep(db); err != nil {
 		return "", err
 	}
 	t := token()
-	row := ceremony{ID: hash(t), Kind: kind, Session: pg.JSON[webauthn.SessionData]{V: *s}, UserID: user, Library: a.library, Expires: time.Now().Add(ceremonyLife)}
+	row := ceremony{ID: c.ceremonyID(t), Kind: kind, Session: pg.JSON[webauthn.SessionData]{V: *s}, UserID: user, Library: a.library, Expires: time.Now().Add(ceremonyLife)}
 	if c.app != nil {
 		row.ClientID, row.Origin, row.SessionID = c.client(), &c.host.origin, from
 	}
@@ -78,7 +86,7 @@ func (a *Auth) saveCeremony(ctx context.Context, c caller, kind string, user, fr
 
 func takeCeremony(db *gorm.DB, c caller, t, kind, library string) (ceremony, bool, error) {
 	var row ceremony
-	q, args := "DELETE FROM auth_ceremonies WHERE id = ? AND session->>'origin' = ? AND client_id IS NULL RETURNING *", []any{hash(t), c.host.origin}
+	q, args := "DELETE FROM auth_ceremonies WHERE id = ? AND session->>'origin' = ? AND client_id IS NULL RETURNING *", []any{c.ceremonyID(t), c.host.origin}
 	if c.app != nil {
 		q, args = "DELETE FROM auth_ceremonies WHERE id = ? AND origin = ? AND client_id = ? RETURNING *", append(args, c.app.id)
 	}
@@ -180,12 +188,12 @@ func (a *Auth) checkLogin(ctx context.Context, c caller, cer ceremony, fresh boo
 		if err != nil {
 			return fmt.Errorf("%w: %v", errSignin, err)
 		}
+		if err := a.access(tx, c.host, u.User); err != nil {
+			return err
+		}
 		// Validation and row-lock waits can outlive the initial expiry check.
 		if !time.Now().Before(cer.Expires) {
 			return errExpired
-		}
-		if !c.host.admits(u.User) {
-			return errDenied
 		}
 		t, err = finishLogin(tx, c, u.ID, cred)
 		return err
@@ -223,7 +231,7 @@ func (a *Auth) recentSession(w http.ResponseWriter, r *http.Request, h *host) (s
 		problem(w, errStale)
 		return s, false
 	}
-	if !h.admits(s.user) {
+	if !a.allowed(r, h, s.user) {
 		problem(w, errDenied)
 		return s, false
 	}
@@ -264,6 +272,10 @@ func (a *Auth) beginAdd(ctx context.Context, c caller, s session) (*protocol.Cre
 	if err != nil {
 		return nil, "", err
 	}
+	return a.registration(ctx, c, u, &s.id)
+}
+
+func (a *Auth) registration(ctx context.Context, c caller, u *holder, from *pg.ID) (*protocol.CredentialCreation, string, error) {
 	var exclude []protocol.CredentialDescriptor
 	for _, k := range u.creds {
 		if compatible(k, a.rp) {
@@ -278,7 +290,7 @@ func (a *Auth) beginAdd(ctx context.Context, c caller, s session) (*protocol.Cre
 	if err != nil {
 		return nil, "", err
 	}
-	t, err := a.saveCeremony(ctx, c, register, &u.ID, &s.id, sd)
+	t, err := a.saveCeremony(ctx, c, register, &u.ID, from, sd)
 	return options, t, err
 }
 
@@ -336,7 +348,7 @@ func (a *Auth) finishAdd(ctx context.Context, c caller, s session, cer ceremony,
 			return err
 		}
 		name = fmt.Sprintf("Passkey %d", n+1)
-		return tx.Create(&passkey{ID: cred.ID, UserID: s.user.ID, Name: name, Credential: pg.JSON[webauthn.Credential]{V: *cred}, Created: time.Now()}).Error
+		return savePasskey(tx, s.user.ID, name, cred)
 	})
 	if errors.Is(err, pg.ErrDuplicate) {
 		return errKeyExists
@@ -345,6 +357,10 @@ func (a *Auth) finishAdd(ctx context.Context, c caller, s session, cer ceremony,
 		a.notify(a.passkeyMail(ctx, c.host, u.Email, name, true))
 	}
 	return err
+}
+
+func savePasskey(tx *gorm.DB, user pg.ID, name string, cred *webauthn.Credential) error {
+	return tx.Create(&passkey{ID: cred.ID, UserID: user, Name: name, Credential: pg.JSON[webauthn.Credential]{V: *cred}, Created: time.Now()}).Error
 }
 
 func (a *Auth) addFinish(w http.ResponseWriter, r *http.Request, h *host) {

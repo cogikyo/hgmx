@@ -148,7 +148,7 @@ type ForbiddenView struct {
 
 func (a *Auth) signinPage(w http.ResponseWriter, r *http.Request, h *host, status int, next, email, problem string) {
 	v := SigninView{Next: next, Codes: h.mode.codes(), Email: email, Google: a.google != nil, Problem: problem}
-	if s, ok := a.session(r, h); ok && h.admits(s.user) {
+	if s, ok := a.session(r, h); ok && a.allowed(r, h, s.user) {
 		a.touch(r, s)
 		v.SignedIn = s.user.name()
 	}

@@ -20,9 +20,12 @@ type Host struct {
 	// Allow gates sign-in, CLI links, account changes, User and Require.
 	// A nil Allow admits every user unless Owners is set.
 	Allow func(User) bool
-	// Owners, when set, is the Allow: it admits only these emails.
+	// Owners admits these emails and reserves owner operations for them.
 	// Set Owners or Allow, not both; [Config.Enroll] and [Config.Pair] need Owners.
 	Owners Owners
+	// Guests adds passkey-only accounts on a single Operator host with Owners.
+	// It rules out mail, Google and native apps.
+	Guests *GuestAccess
 	// Layout wraps auth's page root in a full document; required by New.
 	Layout func(r *http.Request, title string, body templ.Component) templ.Component
 	Views  Views
@@ -68,6 +71,12 @@ type host struct {
 }
 
 func (h *host) admits(u User) bool { return h.allow == nil || h.allow(u) }
+
+// Owner checks only configured owner emails for [Auth.Require].
+func (a *Auth) Owner(r *http.Request, u User) bool {
+	h, ok := a.host(r)
+	return ok && h.owners.has(u.Email)
+}
 
 func unowned(hosts map[string]*host) (string, bool) {
 	for _, h := range hosts {

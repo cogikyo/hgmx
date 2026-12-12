@@ -41,6 +41,7 @@ type caller struct {
 	label  *string
 	paired *string
 	ip     string
+	invite *pg.ID
 }
 
 func browser(r *http.Request, h *host) caller {
@@ -286,7 +287,7 @@ JOIN auth_users u ON u.id = s.user_id`,
 }
 
 func (a *Auth) find(ctx context.Context, c caller) (session, bool, error) {
-	if c.token == "" {
+	if c.token == "" || a.db == nil {
 		return session{}, false, nil
 	}
 	db := a.db.WithContext(ctx)
@@ -331,10 +332,8 @@ func (a *Auth) live(tx *gorm.DB, c caller, user pg.ID) (session, error) {
 		return s, err
 	case !ok:
 		return s, errStale
-	case !c.host.admits(s.user):
-		return s, errDenied
 	}
-	return s, nil
+	return s, a.access(tx, c.host, s.user)
 }
 
 func startSession(tx *gorm.DB, c caller, user pg.ID) (string, error) {
