@@ -432,7 +432,8 @@
       margin-top: 0.25rem;
     }
 
-    details > :not(summary) + :not(summary) {
+    details > :not(summary) + :not(summary),
+    [data-auth-list]:empty + p {
       margin-top: 0.5rem;
     }
 
@@ -477,7 +478,7 @@
     }
 
     [data-ui="field"] {
-      flex: 1 1 14rem;
+      flex: 1 1 11rem;
       min-width: 0;
 
       &:has(input[type="checkbox"]) {
