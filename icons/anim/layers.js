@@ -1,9 +1,12 @@
-import { animate, stagger, τmid } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
   const top = el.querySelector('path[d^="M12.83"]');
-  animate(top, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  animate(top, { translateY: [0, -2.2, 0.5, 0] }, { duration: τmax });
 
-  const under = el.querySelectorAll('path[d^="M2 12"], path[d^="M2 17"]');
-  animate(under, { translateY: [-5, 1, 0], opacity: [0, 1] }, { duration: 0.3, delay: stagger(0.06) });
+  const middle = el.querySelector('path[d^="M2 12"]');
+  animate(middle, { translateY: [0, 0.5, -0.2, 0] }, { duration: τmax });
+
+  const bottom = el.querySelector('path[d^="M2 17"]');
+  animate(bottom, { translateY: [0, 2, -0.5, 0] }, { duration: τmax });
 }

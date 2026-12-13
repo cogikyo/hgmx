@@ -1,9 +1,9 @@
-import { animate, stagger, τmax, τmid, τmin } from "../motion.js";
+import { animate, stagger, τmax } from "../motion.js";
 
 export default function (el) {
   const bandage = el.querySelector("g");
-  animate(bandage, { scaleX: [1, 1.1, 0.95, 1] }, { duration: τmax });
+  animate(bandage, { scaleX: [1, 1.12, 0.94, 1], scaleY: [1, 0.94, 1.04, 1] }, { duration: τmax });
 
   const holes = el.querySelectorAll('path[d$="h.01"]');
-  animate(holes, { scale: [0, 1.5, 1], opacity: [0, 1] }, { duration: τmid, delay: stagger(0.06, { startDelay: τmin }) });
+  animate(holes, { scale: [1, 1.5, 1] }, { duration: 0.3, delay: stagger(0.06) });
 }

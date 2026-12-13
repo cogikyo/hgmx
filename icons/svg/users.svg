@@ -1,6 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
-	<path d="M16 3.128a4 4 0 0 1 0 7.744"></path>
-	<path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
-	<circle cx="9" cy="7" r="4"></circle>
+	<g class="main">
+		<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2.75h14z"></path>
+	</g>
+	<g class="second">
+		<path d="M16 3.128a4 4 0 0 1 0 7.744"></path>
+		<path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M14.703 2.259A4.75 4.75 0 1 1 14.703 11.741a.75.75 0 0 1-.569-1.177A6.25 6.25 0 0 0 14.134 3.436a.75.75 0 0 1 .569-1.177zM17.134 15.436a.75.75 0 0 1 .569-1.177A4.75 4.75 0 0 1 22.75 19v2a.75.75 0 0 1-.75.75h-3a.75.75 0 0 1-.75-.75v-2a6.25 6.25 0 0 0-1.116-3.564z"></path>
+	</g>
+	<circle cx="9" cy="7" r="4" fill="currentColor" fill-opacity="0"></circle>
 </svg>

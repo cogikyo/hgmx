@@ -5,5 +5,5 @@ export default function (el) {
   animate(pointer, { translateX: [0, -2, 1, 0], translateY: [0, -2, 1, 0] }, { duration: τmid });
 
   const clicks = ["m6 12", "m5.1 8", "M7.2 2.2", "M14 4.1"].map((d) => el.querySelector(`path[d^="${d}"]`));
-  animate(clicks, { scale: [0, 1.75, 1], opacity: [0, 1] }, { duration: 0.3, delay: stagger(0.03, { startDelay: τmin }) });
+  animate(clicks, { scale: [1, 1.45, 0.9, 1] }, { duration: 0.3, delay: stagger(0.03, { startDelay: τmin }) });
 }

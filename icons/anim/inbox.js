@@ -1,12 +1,6 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const tray = el.querySelector("path");
-  animate(tray, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-
-  const fill = el.querySelector('path[stroke="none"]');
-  animate(fill, { opacity: [0.5, 1] }, { duration: τmid });
-
-  const floor = el.querySelector("polyline");
-  animate(floor, { translateY: [-6, 2, 0], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const tray = el.querySelectorAll("path, polyline");
+  animate(tray, { translateY: [0, 2.4, -1, 0.3, 0], scaleX: [1, 1.08, 0.96, 1] }, { duration: τmax });
 }
