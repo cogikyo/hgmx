@@ -29,7 +29,7 @@ func DefaultViews() Views {
 		Link:      linkBody,
 		Passkey:   passkeyBody,
 		Email:     emailBody,
-		Account:   accountBody,
+		Account:   func(v AccountView) templ.Component { return Account(v, time.UTC) },
 		Continue:  continueBody,
 		Forbidden: forbiddenBody,
 	}
@@ -192,13 +192,21 @@ func (a *Auth) forbid(w http.ResponseWriter, r *http.Request, h *host, u User) {
 	a.page(w, r, h, http.StatusForbidden, "Not allowed", root("forbidden", h.views.Forbidden(ForbiddenView{Name: u.name()})))
 }
 
-func date(t time.Time) string { return t.UTC().Format("2 Jan 2006") }
-
-func sessionDate(t time.Time) string { return t.UTC().Format("2 Jan 2006, 15:04 UTC") }
-
-func used(t *time.Time) string {
-	if t == nil {
-		return "Not used yet."
+func date(t time.Time, zone *time.Location) string {
+	t = t.In(zone)
+	if t.Year() == time.Now().In(zone).Year() {
+		return t.Format("2 Jan")
 	}
-	return "Last used " + date(*t) + "."
+	return t.Format("2 Jan 2006")
+}
+
+func sessionDate(t time.Time, zone *time.Location) string {
+	return date(t, zone) + t.In(zone).Format(", 15:04 MST")
+}
+
+func used(t *time.Time, zone *time.Location) string {
+	if t == nil {
+		return "Not used yet"
+	}
+	return "Used " + date(*t, zone)
 }

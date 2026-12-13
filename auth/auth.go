@@ -131,6 +131,7 @@
 //
 // Set Host.Views.Signin to a func(SigninView) templ.Component to replace sign-in.
 // Unset Views fields keep the defaults; start from the body in views.templ.
+// The default account page shows UTC; to use the site's time zone, have Views.Account return [Account] with that zone.
 // Keep the model's feature and safety guards, such as Codes and KeepLast.
 // Keep form methods, actions, field names and hidden next values.
 // Keep data-auth-passkey="login" or "register" buttons and their data-next.

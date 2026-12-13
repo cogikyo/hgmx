@@ -1,6 +1,9 @@
 package auth
 
-import "net/url"
+import (
+	"net/url"
+	"time"
+)
 
 templ root(name string, body templ.Component, scripts ...string) {
 	<div class="auth" data-auth={ name }>
@@ -111,83 +114,53 @@ templ emailBody(v LinkView) {
 	@alert(v.Problem)
 }
 
-templ accountBody(v AccountView) {
+// Account is the default account page body, with every date and time shown in zone.
+// A Views.Account override can call it and add its own sections after it.
+templ Account(v AccountView, zone *time.Location) {
 	<h1 data-auth-default-account>Account</h1>
 	@alert(v.Problem)
 	if v.Notice != "" {
 		<p class="auth-note" data-ui="note" role="status">{ v.Notice }</p>
 	}
-	<section id="profile">
+	<section id="profile" tabindex="-1">
 		<h2>Profile</h2>
-		<div>
-			<details>
-				<summary>
-					<span>
-						<span data-ui="note">Username</span>
-						if v.Username != "" && v.Username == v.Email {
-							Same as email
-						} else {
-							{ v.Username }
-						}
-					</span>
-					<span>Edit</span>
-				</summary>
-				<form method="post" action="/auth/account/username">
-					<div class="auth-field" data-ui="field">
-						<label for="auth-username">New username</label>
-						<input id="auth-username" name="username" value={ v.Username } maxlength="254" autocomplete="nickname" aria-describedby="auth-username-help" required/>
-					</div>
-					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Save</button>
-				</form>
-				<p id="auth-username-help" class="auth-note" data-ui="note">Use your account email or 1–64 letters (A–Z), digits, dots, dashes or underscores.</p>
-			</details>
-			if v.Mail && v.Recent {
-				<details>
-					<summary>
-						<span>
-							<span class="auth-note" data-ui="note">Email</span>
-							if v.Email != "" {
-								{ v.Email }
-							} else {
-								None
-							}
-						</span>
-						if v.Email != "" {
-							<span>Change</span>
-						} else {
-							<span>Add</span>
-						}
-					</summary>
-					<form method="post" action="/auth/account/email">
-						<label class="auth-field" data-ui="field">
-							<span>New email</span>
-							<input type="email" name="email" autocomplete="email" required/>
-						</label>
-						<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Send confirmation link</button>
-					</form>
-				</details>
-			} else {
-				<div>
-					<p class="auth-note" data-ui="note">Email</p>
-					if v.Email != "" {
-						<p>{ v.Email }</p>
+		<details>
+			<summary>
+				<span>
+					if v.Username != "" {
+						{ v.Username }
 					} else {
-						<p>None</p>
+						{ v.Email }
 					}
-					if v.Mail {
-						@reauth("to change your email", accountPath, v.LinkOnly)
+					if v.Username != "" && v.Email != "" && v.Username != v.Email {
+						<span class="auth-note" data-ui="note">{ v.Email }</span>
 					}
+				</span>
+				<span>Edit</span>
+			</summary>
+			<form method="post" action="/auth/account/username">
+				<div class="auth-field" data-ui="field">
+					<label for="auth-username">Username</label>
+					<input id="auth-username" name="username" value={ v.Username } maxlength="254" autocomplete="nickname" aria-describedby="auth-username-help" required/>
 				</div>
+				<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Save</button>
+			</form>
+			<p id="auth-username-help" class="auth-note" data-ui="note">Use your account email or 1–64 letters (A–Z), digits, dots, dashes or underscores.</p>
+			if v.Mail && v.Recent {
+				<form method="post" action="/auth/account/email">
+					<label class="auth-field" data-ui="field">
+						<span>New email</span>
+						<input type="email" name="email" autocomplete="email" required/>
+					</label>
+					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Send confirmation link</button>
+				</form>
+			} else if v.Mail {
+				@reauth("to change your email", accountPath, v.LinkOnly)
 			}
-		</div>
+		</details>
 	</section>
-	<section id="passkeys">
-		<header>
-			<h2>Passkeys</h2>
-			if v.Recent {
-				<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="register" data-next={ v.Next }>Add a passkey</button>
-			}
-		</header>
+	<section id="passkeys" tabindex="-1">
+		<h2>Passkeys</h2>
 		<div>
 			if len(v.Passkeys) == 0 {
 				<p class="auth-note" data-ui="note">Add a passkey to sign in with your fingerprint, face or device PIN.</p>
@@ -197,36 +170,32 @@ templ accountBody(v AccountView) {
 					<li>
 						<details>
 							<summary>
-								<span>
-									{ k.Name }
-									<span class="auth-note" data-ui="note">Added { date(k.Created) }. <span>{ used(k.Used) }</span></span>
-								</span>
-								if v.Recent && !v.KeepLast {
-									<span>Manage</span>
-								} else {
-									<span>Rename</span>
-								}
+								<span>{ k.Name }</span>
+								<span class="auth-note" data-ui="note">{ used(k.Used, zone) }</span>
 							</summary>
-							<div>
-								<form method="post" action={ "/auth/account/passkeys/" + k.ID + "/rename" }>
-									<label class="auth-field" data-ui="field">
-										<span>Passkey name</span>
-										<input name="name" value={ k.Name } maxlength="64" required/>
-									</label>
-									<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Rename</button>
-								</form>
+							<form method="post" action={ "/auth/account/passkeys/" + k.ID + "/rename" }>
+								<label class="auth-field" data-ui="field">
+									<span>Name</span>
+									<input name="name" value={ k.Name } maxlength="64" required/>
+								</label>
+								<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Rename</button>
+							</form>
+							<div data-ui="row">
+								<p class="auth-note" data-ui="note">Added { date(k.Created, zone) }</p>
 								if v.Recent && !v.KeepLast {
 									@removePasskey(k)
 								}
 							</div>
+							if v.KeepLast {
+								<p class="auth-note" data-ui="note">Add another passkey before removing this one.</p>
+							}
 						</details>
 					</li>
 				}
 			</ul>
-			if v.KeepLast {
-				<p class="auth-note" data-ui="note">Add another passkey before removing this one.</p>
-			}
-			if !v.Recent {
+			if v.Recent {
+				<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="register" data-next={ v.Next }>Add a passkey</button>
+			} else {
 				@reauth("to add or remove passkeys", accountPath, v.LinkOnly)
 			}
 			if len(v.Older) > 0 {
@@ -234,14 +203,19 @@ templ accountBody(v AccountView) {
 				<p class="auth-note" data-ui="note">These passkeys can't sign you in at this address.</p>
 				<ul class="auth-passkeys" data-auth-list="passkeys">
 					for _, k := range v.Older {
-						<li data-ui="row">
-							<div>
-								<p>{ k.Name }</p>
-								<p class="auth-note" data-ui="note">Added { date(k.Created) }. <span>{ used(k.Used) }</span></p>
-							</div>
-							if v.Recent {
-								@removePasskey(k)
-							}
+						<li>
+							<details>
+								<summary>
+									<span>{ k.Name }</span>
+									<span class="auth-note" data-ui="note">{ used(k.Used, zone) }</span>
+								</summary>
+								<div data-ui="row">
+									<p class="auth-note" data-ui="note">Added { date(k.Created, zone) }</p>
+									if v.Recent {
+										@removePasskey(k)
+									}
+								</div>
+							</details>
 						</li>
 					}
 				</ul>
@@ -251,26 +225,35 @@ templ accountBody(v AccountView) {
 	if v.Google {
 		<section>
 			<h2>Google</h2>
-			if v.Linked {
+			<div>
+				<div data-ui="row">
+					if v.Linked {
+						<p>Linked</p>
+						if v.Recent && !v.KeepGoogle {
+							<form method="post" action="/auth/account/google/remove">
+								<button type="submit" class="auth-danger" data-ui="button" data-variant="danger">Remove Google</button>
+							</form>
+						}
+					} else {
+						<p>Not linked</p>
+						if v.Recent {
+							<form method="post" action="/auth/account/google" hx-boost="false">
+								<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Link Google</button>
+							</form>
+						}
+					}
+				</div>
 				if v.KeepGoogle {
 					<p class="auth-note" data-ui="note">Google is your only way to sign in. Add a passkey before removing it.</p>
-				} else if v.Recent {
-					<form method="post" action="/auth/account/google/remove">
-						<button type="submit" class="auth-danger" data-ui="button" data-variant="danger">Remove Google</button>
-					</form>
-				} else {
+				} else if !v.Recent && v.Linked {
 					@reauth("to remove Google", accountPath, v.LinkOnly)
+				} else if !v.Recent {
+					@reauth("to link Google", accountPath, v.LinkOnly)
 				}
-			} else if v.Recent {
-				<form method="post" action="/auth/account/google" hx-boost="false">
-					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Link Google</button>
-				</form>
-			} else {
-				@reauth("to link Google", accountPath, v.LinkOnly)
-			}
+			</div>
 		</section>
 	}
-	<section id="sessions">
+	<section id="sessions" tabindex="-1">
 		<h2>Sessions</h2>
 		<div>
 			<ul class="auth-sessions" data-auth-list="sessions">
@@ -280,9 +263,9 @@ templ accountBody(v AccountView) {
 						for _, d := range v.Sessions {
 							if d.Current {
 								if d.Device != "Browser" {
-									<p>{ d.Device }</p>
+									<p class="auth-note" data-ui="note">{ d.Device }</p>
 								}
-								<p class="auth-note" data-ui="note">Signed in { sessionDate(d.Created) }</p>
+								<p class="auth-note" data-ui="note">Signed in { sessionDate(d.Created, zone) }</p>
 							}
 						}
 					</div>
@@ -292,22 +275,25 @@ templ accountBody(v AccountView) {
 				</li>
 				for _, d := range v.Sessions {
 					if !d.Current {
-						<li data-ui="row">
-							<div>
-								if d.Device != "Browser" {
-									<p>{ d.Device }</p>
-								}
-								<p class="auth-note" data-ui="note">Last active { date(d.Seen) }</p>
-								<p class="auth-note" data-ui="note">Signed in { sessionDate(d.Created) }</p>
-							</div>
-							<form method="post" action={ "/auth/account/sessions/" + d.ID + "/revoke" }>
-								<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary" aria-label={ "Sign out " + d.Device + " signed in " + sessionDate(d.Created) }>Sign out</button>
-							</form>
+						{{ signedIn := sessionDate(d.Created, zone) }}
+						<li>
+							<details>
+								<summary>
+									<span>{ d.Device }</span>
+									<span class="auth-note" data-ui="note">Active { date(d.Seen, zone) }</span>
+								</summary>
+								<div data-ui="row">
+									<p class="auth-note" data-ui="note">Signed in { signedIn }</p>
+									<form method="post" action={ "/auth/account/sessions/" + d.ID + "/revoke" }>
+										<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary" aria-label={ "Sign out " + d.Device + " signed in " + signedIn }>Sign out</button>
+									</form>
+								</div>
+							</details>
 						</li>
 					}
 				}
 			</ul>
-			if len(v.Sessions) > 1 {
+			if len(v.Sessions) > 2 {
 				<form method="post" action="/auth/account/signout-others">
 					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Sign out other sessions</button>
 				</form>
@@ -317,17 +303,19 @@ templ accountBody(v AccountView) {
 	if v.Delete {
 		<section>
 			<h2>Delete account</h2>
-			if v.Recent {
-				<form method="post" action="/auth/account/delete">
-					<label class="auth-field" data-ui="field">
-						<input type="checkbox" name="confirm" value="yes" required/>
-						<span>Permanently delete my account and passkeys</span>
-					</label>
-					<button type="submit" class="auth-danger" data-ui="button" data-variant="danger">Delete account</button>
-				</form>
-			} else {
-				@reauth("to delete your account", accountPath, v.LinkOnly)
-			}
+			<div>
+				if v.Recent {
+					<form method="post" action="/auth/account/delete">
+						<label class="auth-field" data-ui="field">
+							<input type="checkbox" name="confirm" value="yes" required/>
+							<span>Permanently delete my account and passkeys</span>
+						</label>
+						<button type="submit" class="auth-danger" data-ui="button" data-variant="danger">Delete account</button>
+					</form>
+				} else {
+					@reauth("to delete your account", accountPath, v.LinkOnly)
+				}
+			</div>
 		</section>
 	}
 }
