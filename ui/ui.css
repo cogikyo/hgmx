@@ -1,6 +1,14 @@
 @layer properties, theme, base, ui, components, utilities;
 
 @layer ui {
+  * {
+    scrollbar-width: none !important;
+  }
+
+  ::-webkit-scrollbar {
+    display: none !important;
+  }
+
   a[aria-controls="hgmx-switcher"] {
     @media (scripting: enabled) {
       -webkit-touch-callout: none;
