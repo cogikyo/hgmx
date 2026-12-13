@@ -1,6 +1,6 @@
-import { animate, stagger } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const hooks = el.querySelectorAll("path");
-  animate(hooks, { pathLength: [0, 1], opacity: [0, 1] }, { duration: 0.3, delay: stagger(0.09) });
+  const hooks = el.querySelector("g");
+  animate(hooks, { rotate: [0, 360], scale: [1, 0.86, 1.05, 1] }, { duration: τmax });
 }

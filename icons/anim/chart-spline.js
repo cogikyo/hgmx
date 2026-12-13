@@ -1,9 +1,6 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const axes = el.querySelector('path[d^="M3 3"]');
-  animate(axes, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-
-  const curve = el.querySelector('path[d^="M7 16c"]');
-  animate(curve, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const curve = el.querySelector("g");
+  animate(curve, { scaleY: [1, 1.14, 0.84, 1], scaleX: [1, 0.96, 1.03, 1] }, { duration: τmax });
 }

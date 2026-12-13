@@ -1,9 +1,12 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const parens = el.querySelectorAll("path");
-  animate(parens, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const left = el.querySelector('path[d^="M8 21"]');
+  animate(left, { translateX: [0, -1.2, 0.3, 0] }, { duration: τmax });
+
+  const right = el.querySelector('path[d^="M16 3"]');
+  animate(right, { translateX: [0, 1.2, -0.3, 0] }, { duration: τmax });
 
   const x = el.querySelectorAll("line");
-  animate(x, { scale: [0, 1.25, 1], rotate: [0, 180] }, { duration: τmid, delay: τmin });
+  animate(x, { scale: [1, 0.82, 1.14, 1], rotate: [0, 180] }, { duration: 0.3 });
 }

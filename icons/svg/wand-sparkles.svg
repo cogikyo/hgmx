@@ -1,18 +1,19 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<g class="wand" transform-origin="3px 21px">
+	<g class="wand" transform-origin="5px 19px">
 		<path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"></path>
 		<path d="m14 7 3 3"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M14 7L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L17 10z"></path>
 	</g>
-	<g>
-		<path d="M5 6v4"></path>
-		<path d="M7 8H3"></path>
+	<g transform-origin="5px 8px">
+		<path d="M5 6v4" stroke-width="1.5"></path>
+		<path d="M7 8H3" stroke-width="1.5"></path>
 	</g>
-	<g>
-		<path d="M19 14v4"></path>
-		<path d="M21 16h-4"></path>
+	<g transform-origin="19px 16px">
+		<path d="M19 14v4" stroke-width="1.5"></path>
+		<path d="M21 16h-4" stroke-width="1.5"></path>
 	</g>
-	<g>
-		<path d="M10 2v2"></path>
-		<path d="M11 3H9"></path>
+	<g transform-origin="10px 3px">
+		<path d="M10 2v2" stroke-width="1.5"></path>
+		<path d="M11 3H9" stroke-width="1.5"></path>
 	</g>
 </svg>

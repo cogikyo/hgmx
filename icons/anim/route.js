@@ -1,12 +1,9 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, stagger, τmax, τmid } from "../motion.js";
 
 export default function (el) {
-  const start = el.querySelector('circle[cx="6"]');
-  animate(start, { scale: [0, 1.25, 1] }, { duration: τmin });
+  const stops = [el.querySelector('circle[cx="6"]'), el.querySelector('circle[cx="18"]')];
+  animate(stops, { scale: [1, 1.28, 0.94, 1] }, { duration: τmid, delay: stagger(0.15) });
 
   const path = el.querySelector("path");
-  animate(path, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid });
-
-  const end = el.querySelector('circle[cx="18"]');
-  animate(end, { scale: [0, 1.25, 1] }, { duration: τmin, delay: τmid });
+  animate(path, { scaleX: [1, 1.04, 0.98, 1], scaleY: [1, 0.96, 1.03, 1] }, { duration: τmax });
 }

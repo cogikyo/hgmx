@@ -1,12 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 	<g transform-origin="6.5px 2px">
-		<path d="M9 2v17.5A2.5 2.5 0 0 1 6.5 22A2.5 2.5 0 0 1 4 19.5V2"></path>
-		<path d="M3 2h7"></path>
-		<path d="M9 16H4"></path>
+		<path d="M9 2v17.5A2.5 2.5 0 0 1 6.5 22A2.5 2.5 0 0 1 4 19.5V2" stroke-width="1.5"></path>
+		<path d="M3 2h7" stroke-width="1.5"></path>
+		<path d="M9 16H4" stroke-opacity="1"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M 4 16 C 4 16 9 16 9 16 C 9 16 9 19.5 9 19.5 C 9 20.881 7.881 22 6.5 22 C 5.119 22 4 20.881 4 19.5 C 4 19.5 4 16 4 16 Z"></path>
 	</g>
 	<g transform-origin="17.5px 2px">
-		<path d="M20 2v17.5a2.5 2.5 0 0 1-2.5 2.5a2.5 2.5 0 0 1-2.5-2.5V2"></path>
-		<path d="M14 2h7"></path>
-		<path d="M20 16h-5"></path>
+		<path d="M20 2v17.5a2.5 2.5 0 0 1-2.5 2.5a2.5 2.5 0 0 1-2.5-2.5V2" stroke-width="1.5"></path>
+		<path d="M14 2h7" stroke-width="1.5"></path>
+		<path d="M20 16h-5" stroke-opacity="1"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M 15 16 C 15 16 20 16 20 16 C 20 16 20 19.5 20 19.5 C 20 20.881 18.881 22 17.5 22 C 16.119 22 15 20.881 15 19.5 C 15 19.5 15 16 15 16 Z"></path>
 	</g>
 </svg>

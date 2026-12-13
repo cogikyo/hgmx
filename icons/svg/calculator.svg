@@ -1,12 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<rect width="16" height="20" x="4" y="2" rx="2"></rect>
-	<line x1="8" x2="16" y1="6" y2="6"></line>
-	<line x1="16" x2="16" y1="14" y2="18"></line>
-	<path d="M16 10h.01"></path>
-	<path d="M12 10h.01"></path>
-	<path d="M8 10h.01"></path>
-	<path d="M12 14h.01"></path>
-	<path d="M8 14h.01"></path>
-	<path d="M12 18h.01"></path>
-	<path d="M8 18h.01"></path>
+	<g>
+		<rect width="16" height="20" x="4" y="2" rx="2"></rect>
+		<line x1="8" x2="16" y1="6" y2="6" stroke-opacity="1"></line>
+		<line x1="16" x2="16" y1="14" y2="18" stroke-opacity="1"></line>
+		<path d="M16 10h.01" stroke-opacity="1"></path>
+		<path d="M12 10h.01" stroke-opacity="1"></path>
+		<path d="M8 10h.01" stroke-opacity="1"></path>
+		<path d="M12 14h.01" stroke-opacity="1"></path>
+		<path d="M8 14h.01" stroke-opacity="1"></path>
+		<path d="M12 18h.01" stroke-opacity="1"></path>
+		<path d="M8 18h.01" stroke-opacity="1"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM8 5h8a1 1 0 0 1 0 2H8a1 1 0 0 1 0-2zM8 9.05a.95.95 0 1 0 0 1.9a.95.95 0 1 0 0-1.9zM12 9.05a.95.95 0 1 0 0 1.9a.95.95 0 1 0 0-1.9zM16 9.05a.95.95 0 1 0 0 1.9a.95.95 0 1 0 0-1.9zM8 13.05a.95.95 0 1 0 0 1.9a.95.95 0 1 0 0-1.9zM12 13.05a.95.95 0 1 0 0 1.9a.95.95 0 1 0 0-1.9zM8 17.05a.95.95 0 1 0 0 1.9a.95.95 0 1 0 0-1.9zM12 17.05a.95.95 0 1 0 0 1.9a.95.95 0 1 0 0-1.9zM15.05 14a.95.95 0 0 1 1.9 0v4a.95.95 0 0 1-1.9 0z"></path>
+	</g>
 </svg>

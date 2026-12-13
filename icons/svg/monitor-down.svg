@@ -1,9 +1,12 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<g>
-		<path d="M12 13V7"></path>
-		<path d="m15 10-3 3-3-3"></path>
+	<g class="screen">
+		<g class="arrow">
+			<path d="M12 13V7" stroke-opacity="1"></path>
+			<path d="m15 10-3 3-3-3" stroke-opacity="1"></path>
+		</g>
+		<rect width="20" height="14" x="2" y="3" rx="2"></rect>
+		<path fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11.1 7a.9.9 0 0 1 1.8 0V10.827L14.364 9.364a.9.9 0 0 1 1.272 1.272L12.636 13.636a.9.9 0 0 1-1.272 0L8.364 10.636a.9.9 0 0 1 1.272-1.272L11.1 10.827z"></path>
 	</g>
-	<rect width="20" height="14" x="2" y="3" rx="2"></rect>
-	<path d="M12 17v4"></path>
-	<path d="M8 21h8"></path>
+	<path d="M12 17v4" stroke-width="1.5"></path>
+	<path d="M8 21h8" stroke-width="1.5"></path>
 </svg>

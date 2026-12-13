@@ -1,9 +1,9 @@
-import { animate, τmax } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const frame = el.querySelector("path");
-  animate(frame, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmax });
+  const box = el.querySelector("g.box");
+  animate(box, { translateY: [0, 0.8, -0.3, 0] }, { duration: τmid, delay: τmin });
 
-  const pen = el.querySelector("g");
-  animate(pen, { rotate: [0, -12, 8, 0], translateX: [0, 3, -1, 0] }, { duration: τmax });
+  const pen = el.querySelector("g.pen");
+  animate(pen, { rotate: [0, -7, 4, 0], translateX: [0, 0.6, -0.2, 0], translateY: [0, -0.6, 0.2, 0] }, { duration: τmax });
 }

@@ -1,5 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<path d="m16 16-4 4-4-4"></path>
-	<path d="M3 12h18"></path>
-	<path d="m8 8 4-4 4 4"></path>
+	<g class="down">
+		<path d="m16 16-4 4-4-4"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M16 15.25L16 16L12 20L8 16L8 15.25z"></path>
+	</g>
+	<path d="M3 12h18" stroke-width="1.5"></path>
+	<g class="up">
+		<path d="m8 8 4-4 4 4"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M8 8.75L8 8L12 4L16 8L16 8.75z"></path>
+	</g>
 </svg>

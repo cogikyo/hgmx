@@ -1,9 +1,12 @@
-import { animate, stagger, τmax } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
   const core = el.querySelector('rect[x="8"]');
   animate(core, { scale: [1, 0.85, 1.15, 1] }, { duration: τmax });
 
-  const pins = el.querySelectorAll("g");
-  animate(pins, { scale: [0, 1.5, 1], opacity: [0, 1] }, { duration: 0.3, delay: stagger(0.06) });
+  const pinsV = el.querySelectorAll("g.pins-v");
+  animate(pinsV, { scaleY: [1, 1.45, 0.9, 1] }, { duration: τmid });
+
+  const pinsH = el.querySelectorAll("g.pins-h");
+  animate(pinsH, { scaleX: [1, 1.45, 0.9, 1] }, { duration: τmid, delay: τmin });
 }

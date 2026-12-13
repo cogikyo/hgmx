@@ -1,24 +1,24 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<g>
-		<path d="M12 2v2"></path>
-		<path d="M17 2v2"></path>
-		<path d="M7 2v2"></path>
+	<g class="pins-v" transform-origin="12px 4px">
+		<path d="M12 2v2" stroke-width="1.5"></path>
+		<path d="M17 2v2" stroke-width="1.5"></path>
+		<path d="M7 2v2" stroke-width="1.5"></path>
 	</g>
-	<g>
-		<path d="M20 12h2"></path>
-		<path d="M20 17h2"></path>
-		<path d="M20 7h2"></path>
+	<g class="pins-h" transform-origin="20px 12px">
+		<path d="M20 12h2" stroke-width="1.5"></path>
+		<path d="M20 17h2" stroke-width="1.5"></path>
+		<path d="M20 7h2" stroke-width="1.5"></path>
 	</g>
-	<g>
-		<path d="M12 20v2"></path>
-		<path d="M17 20v2"></path>
-		<path d="M7 20v2"></path>
+	<g class="pins-v" transform-origin="12px 20px">
+		<path d="M12 20v2" stroke-width="1.5"></path>
+		<path d="M17 20v2" stroke-width="1.5"></path>
+		<path d="M7 20v2" stroke-width="1.5"></path>
 	</g>
-	<g>
-		<path d="M2 12h2"></path>
-		<path d="M2 17h2"></path>
-		<path d="M2 7h2"></path>
+	<g class="pins-h" transform-origin="4px 12px">
+		<path d="M2 12h2" stroke-width="1.5"></path>
+		<path d="M2 17h2" stroke-width="1.5"></path>
+		<path d="M2 7h2" stroke-width="1.5"></path>
 	</g>
-	<rect x="4" y="4" width="16" height="16" rx="2"></rect>
-	<rect x="8" y="8" width="8" height="8" rx="1"></rect>
+	<rect x="4" y="4" width="16" height="16" rx="2" stroke-width="1.5"></rect>
+	<rect x="8" y="8" width="8" height="8" rx="1" fill="currentColor" fill-opacity="0"></rect>
 </svg>
