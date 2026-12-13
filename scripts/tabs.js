@@ -42,28 +42,29 @@
   let coolTimer = 0;
   let drawer = null;
 
-  function drawerPath(p) {
-    const split = 0.4;
-    const curl = Math.min(1, p / split);
+  function drawerRing(curl, sweep) {
     const wave = Math.sin(Math.PI * curl);
     const start = 2 + 10 * curl;
     const top = 5.5 - 3.5 * curl;
     const tip = 5.5 + 6.5 * curl;
-    const sweep = Math.max(0, (p - split) / (1 - split));
     const angle = sweep ** 1.3 * Math.PI * 1.5;
-    const ring =
+    return (
       `M${start} ${top}C${start + 5.52} ${top + 6 * wave} ` +
       `${16 + 6 * curl} ${tip - 5.52 * curl - 6 * wave} 22 ${tip}` +
-      `A10 10 0 ${angle > Math.PI ? 1 : 0} 1 ${12 + 10 * Math.cos(angle)} ${tip + 10 * Math.sin(angle)}`;
+      `A10 10 0 ${angle > Math.PI ? 1 : 0} 1 ${12 + 10 * Math.cos(angle)} ${tip + 10 * Math.sin(angle)}`
+    );
+  }
 
-    const fold = 1 - (1 - p) ** 3;
+  function drawerBars(curl, drop) {
+    const fold = 1 - (1 - curl) ** 2;
     const left = 2 + 6 * fold;
-    const right = 24 - left;
-    const drop = 4 * wave * Math.sin(2 * Math.PI * curl);
+    const angle = drop * Math.PI / 2;
+    const reach = (1 - fold) * (10 - 8 * Math.max(0, drop));
+    const x = 4 * fold + reach * Math.cos(angle);
+    const y = 4 * fold + reach * Math.sin(angle);
     return (
-      ring +
-      `M${left} ${12 - 4 * fold + drop}L${right} ${12 + 4 * fold - drop / 2}` +
-      `M${left} ${18.5 - 2.5 * fold}L${right} ${18.5 - 10.5 * fold}`
+      `M${12 - x} ${12 + y}L${12 + x} ${12 - y}` +
+      `M${left} ${18.5 - 10.5 * fold}L${24 - left} ${18.5 - 2.5 * fold}`
     );
   }
 
@@ -71,28 +72,109 @@
     const trigger = document.querySelector("#mobile-bookmarks #mobile-menu-trigger");
     const path = trigger?.querySelector("svg[data-drawer-icon] path");
     const panel = document.getElementById("mobile-menu-expanded");
-    if (drawer && drawer.panel === panel && drawer.path === path) return;
-    drawer?.observer.disconnect();
+    if (drawer && drawer.panel === panel && panel.firstElementChild && drawer.path === path && drawer.cross.isConnected) return;
+    drawer?.disconnect();
     drawer = null;
     if (!path || !panel?.firstElementChild) return;
 
+    const cross = path.nextElementSibling ?? document.createElementNS(NS, "path");
+    cross.style.transformOrigin = "12px 12px";
+    path.after(cross);
+    const split = 0.4;
     let progress = 0;
     let height = 0;
-    const draw = (next = height) => {
-      const end = Number(trigger.ariaExpanded === "true");
+    let turn = 0;
+    let drop = 0;
+    let release = null;
+    let rotation = null;
+    let fall = null;
+
+    const bars = () => {
+      const d = drawerBars(Math.min(1, progress / split), drop);
+      if (cross.getAttribute("d") !== d) cross.setAttribute("d", d);
+    };
+    const stop = () => {
+      release?.cancel();
+      rotation?.cancel();
+      fall?.stop();
+      release = rotation = fall = null;
+    };
+    const spin = () => {
+      release = cross.animate({ rotate: [`${turn}deg`, `${turn - 6}deg`] }, {
+        duration: 600,
+        easing: "cubic-bezier(.333,0,.667,.333)",
+      });
+      rotation = cross.animate({ rotate: [`${turn - 6}deg`, `${turn - 366}deg`] }, {
+        delay: 600,
+        duration: 18000,
+        iterations: Infinity,
+      });
+    };
+    const bounce = () => {
+      fall = window.Motion.animate(1, 0, {
+        type: "spring",
+        stiffness: 800,
+        damping: Math.sqrt(800),
+        delay: 0.08,
+        restDelta: 0.001,
+        onUpdate(value) {
+          drop = value;
+          bars();
+        },
+        onComplete() {
+          fall = null;
+        },
+      });
+    };
+    const draw = (next = height, instant = false) => {
+      if (!cross.isConnected || !panel.isConnected || !panel.firstElementChild) return bindDrawer();
+      const end = Number(!instant && trigger.ariaExpanded === "true");
       const target = end ? panel.firstElementChild.offsetHeight : 0;
       const distance = (h) => Math.log1p(Math.abs(target - h) / 8);
       const remaining = distance(next);
       const previous = distance(height);
+      const still = instant || reduce.matches || document.hidden || !trigger.getClientRects().length;
+      const before = progress;
       height = next;
-      if (reduce.matches || !remaining) progress = end;
+      if (still || !remaining) progress = end;
       else if (remaining < previous) progress = end + (progress - end) * (remaining / previous);
-      const d = drawerPath(progress);
+
+      const sweep = Math.max(0, (progress - split) / (1 - split));
+      if (still) {
+        stop();
+        turn = drop = 0;
+      } else if (sweep) {
+        if (rotation) {
+          if (progress === 1) return;
+          const angle = parseFloat(getComputedStyle(cross).rotate);
+          turn = angle - 90 * Math.floor(angle / 90);
+        }
+        if (rotation || fall) stop();
+        drop = 1;
+        if (progress > before) turn += 90 * (progress - Math.max(before, split)) / (1 - split);
+        else if (progress < before) turn *= (progress - split) / (before - split);
+        if (progress === 1) spin();
+      } else {
+        turn = 0;
+        if (rotation) stop();
+        if (!next && !fall) drop = 0;
+        if (!end && next <= 1 && drop === 1 && !fall && window.Motion) bounce();
+      }
+      cross.style.rotate = `${turn}deg`;
+      const d = drawerRing(Math.min(1, progress / split), sweep);
       if (path.getAttribute("d") !== d) path.setAttribute("d", d);
+      bars();
     };
-    const observer = new ResizeObserver(([entry]) => draw(entry.contentRect.height));
+    const observer = new ResizeObserver((entries) => {
+      draw(entries.find((e) => e.target === panel)?.contentRect.height);
+    });
+    const disconnect = () => {
+      observer.disconnect();
+      stop();
+    };
     observer.observe(panel);
-    drawer = { observer, panel, path, draw };
+    observer.observe(cross.ownerSVGElement);
+    drawer = { disconnect, panel, path, cross, draw };
   }
 
   bindDrawer();
@@ -318,6 +400,8 @@
   document.addEventListener("htmx:after:swap", (e) => {
     bindDrawer();
     const ctx = e.detail?.ctx;
+    const headers = ctx?.request?.headers;
+    if (headers?.["HX-Boosted"] || headers?.["HX-History-Restore-Request"]) drawer?.draw(0, true);
     if (!activeNav || activeNav.ctx !== ctx) return;
 
     const status = ctx.response?.status ?? 200;
@@ -355,6 +439,7 @@
   });
 
   window.addEventListener("pagehide", () => {
+    drawer?.draw(0, true);
     clearNav();
     clearPhase();
   });
@@ -368,11 +453,14 @@
     if (next) startSweep(next);
   });
 
+  window.addEventListener("popstate", () => drawer?.draw(0, true));
+
   window.addEventListener("resize", () => {
     if (phaseEl && !visible(phaseEl)) clearPhase();
   });
 
   document.addEventListener("visibilitychange", () => {
+    drawer?.draw();
     if (document.hidden && phaseEl && phaseEl.getAttribute(PHASE) !== "pending") clearPhase();
   });
 
