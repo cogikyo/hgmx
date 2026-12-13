@@ -490,4 +490,49 @@
       border-color: var(--ui-delete-400);
     }
   }
+
+  #hgmx-tab-defs {
+    position: fixed;
+    width: 0;
+    height: 0;
+    overflow: hidden;
+    pointer-events: none;
+
+    [data-tab-tone="base"] {
+      fill: var(--ui-accent-501);
+    }
+
+    [data-tab-tone="coral"] {
+      fill: oklch(from var(--ui-accent-501) calc(l - 0.13) calc(c + 0.06) calc(h - 28));
+    }
+
+    [data-tab-tone="apricot"] {
+      fill: oklch(from var(--ui-accent-501) calc(l + 0.13) calc(c - 0.07) calc(h + 10));
+    }
+
+    [data-tab-tone="wake"] {
+      fill: oklch(from var(--ui-accent-501) calc(l - 0.07) calc(c + 0.04) calc(h - 16));
+    }
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    #mobile-bookmarks a[data-tab-phase="pending"] svg[data-icon],
+    #mobile-bookmarks a[data-tab-phase="sweep"] svg[data-icon] {
+      color: var(--ui-accent-501);
+      transition: none;
+    }
+
+    #mobile-bookmarks a[data-tab-phase="sweep"] svg[data-icon],
+    #mobile-bookmarks a[data-tab-phase="sweep"] svg[data-icon] [stroke="currentColor"] {
+      stroke: url(#hgmx-tab-sweep);
+    }
+
+    #mobile-bookmarks a[data-tab-phase="sweep"] svg[data-icon] [fill="currentColor"] {
+      fill: url(#hgmx-tab-sweep);
+    }
+
+    #mobile-bookmarks a[data-tab-phase="cool"] svg[data-icon] {
+      transition: color 1500ms ease-out;
+    }
+  }
 }

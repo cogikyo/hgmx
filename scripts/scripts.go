@@ -26,6 +26,8 @@ var (
 	motion []byte
 	//go:embed switcher.js
 	switcher []byte
+	//go:embed tabs.js
+	tabs []byte
 )
 
 // Path is the mount prefix; keep it in the request path.
@@ -52,6 +54,7 @@ const (
 	// Motion provides the global Motion object, not ES module exports.
 	Motion
 	Switcher
+	Tabs
 )
 
 // Boost is the hx-boost:inherited value for [Navigation].
@@ -67,6 +70,7 @@ var files = [...]struct {
 	Hyperscript: {"hyperscript.min.js", hyperscript},
 	Motion:      {"motion.min.js", motion},
 	Switcher:    {"switcher.js", switcher},
+	Tabs:        {"tabs.js", tabs},
 }
 
 // Handler serves the selected scripts and their matching HTML tags.
