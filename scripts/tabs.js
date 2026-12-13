@@ -40,6 +40,62 @@
   let phaseGen = 0;
   let sweepRaf = 0;
   let coolTimer = 0;
+  let drawer = null;
+
+  function drawerPath(p) {
+    const split = 0.4;
+    const curl = Math.min(1, p / split);
+    const wave = Math.sin(Math.PI * curl);
+    const start = 2 + 10 * curl;
+    const top = 5.5 - 3.5 * curl;
+    const tip = 5.5 + 6.5 * curl;
+    const sweep = Math.max(0, (p - split) / (1 - split));
+    const angle = sweep ** 1.3 * Math.PI * 1.5;
+    const ring =
+      `M${start} ${top}C${start + 5.52} ${top + 6 * wave} ` +
+      `${16 + 6 * curl} ${tip - 5.52 * curl - 6 * wave} 22 ${tip}` +
+      `A10 10 0 ${angle > Math.PI ? 1 : 0} 1 ${12 + 10 * Math.cos(angle)} ${tip + 10 * Math.sin(angle)}`;
+
+    const fold = 1 - (1 - p) ** 3;
+    const left = 2 + 6 * fold;
+    const right = 24 - left;
+    const drop = 4 * wave * Math.sin(2 * Math.PI * curl);
+    return (
+      ring +
+      `M${left} ${12 - 4 * fold + drop}L${right} ${12 + 4 * fold - drop / 2}` +
+      `M${left} ${18.5 - 2.5 * fold}L${right} ${18.5 - 10.5 * fold}`
+    );
+  }
+
+  function bindDrawer() {
+    const trigger = document.querySelector("#mobile-bookmarks #mobile-menu-trigger");
+    const path = trigger?.querySelector("svg[data-drawer-icon] path");
+    const panel = document.getElementById("mobile-menu-expanded");
+    if (drawer && drawer.panel === panel && drawer.path === path) return;
+    drawer?.observer.disconnect();
+    drawer = null;
+    if (!path || !panel?.firstElementChild) return;
+
+    let progress = 0;
+    let height = 0;
+    const draw = (next = height) => {
+      const end = Number(trigger.ariaExpanded === "true");
+      const target = end ? panel.firstElementChild.offsetHeight : 0;
+      const distance = (h) => Math.log1p(Math.abs(target - h) / 8);
+      const remaining = distance(next);
+      const previous = distance(height);
+      height = next;
+      if (reduce.matches || !remaining) progress = end;
+      else if (remaining < previous) progress = end + (progress - end) * (remaining / previous);
+      const d = drawerPath(progress);
+      if (path.getAttribute("d") !== d) path.setAttribute("d", d);
+    };
+    const observer = new ResizeObserver(([entry]) => draw(entry.contentRect.height));
+    observer.observe(panel);
+    drawer = { observer, panel, path, draw };
+  }
+
+  bindDrawer();
 
   function visible(el) {
     if (!el?.isConnected) return false;
@@ -260,6 +316,7 @@
   });
 
   document.addEventListener("htmx:after:swap", (e) => {
+    bindDrawer();
     const ctx = e.detail?.ctx;
     if (!activeNav || activeNav.ctx !== ctx) return;
 
@@ -320,6 +377,7 @@
   });
 
   reduce.addEventListener("change", () => {
+    drawer?.draw();
     if (reduce.matches) clearPhase();
   });
 })();
