@@ -1,12 +1,9 @@
-import { animate, τmax, τmid } from "../motion.js";
+import { animate, τmax, τmin, τmid } from "../motion.js";
 
 export default function (el) {
-  const stack = el.querySelector("path");
-  animate(stack, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-
-  const fill = el.querySelector('path[stroke="none"]');
-  animate(fill, { opacity: [0.5, 1] }, { duration: τmid });
-
   const block = el.querySelector("rect");
-  animate(block, { translateX: [4, -1, 0], translateY: [-4, 1, 0], rotate: [20, -5, 0], opacity: [0, 1] }, { duration: τmax });
+  animate(block, { translateX: [0, 2.2, -0.5, 0], translateY: [0, -2.2, 0.5, 0], rotate: [0, 14, -4, 0] }, { duration: τmax });
+
+  const stack = el.querySelectorAll("path");
+  animate(stack, { translateY: [0, 0.8, 0] }, { duration: τmin, delay: τmid });
 }

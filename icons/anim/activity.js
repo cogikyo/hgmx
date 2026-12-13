@@ -1,7 +1,6 @@
-import { animate, τmax, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
   const trace = el.querySelector("path");
-  animate(trace, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmax });
-  animate(trace, { scaleY: [1, 1.25, 1] }, { duration: τmin, delay: τmid });
+  animate(trace, { scaleY: [1, 1.28, 0.82, 1.12, 1], scaleX: [1, 0.96, 1.04, 1] }, { duration: τmax });
 }

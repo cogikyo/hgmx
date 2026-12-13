@@ -1,15 +1,12 @@
 import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const body = el.querySelector('path[d^="M3 5V19"]');
-  animate(body, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmax });
-
-  const fill = el.querySelector('path[stroke="none"]');
-  animate(fill, { opacity: [0.5, 1] }, { duration: τmax });
+  const lid = el.querySelector("ellipse");
+  animate(lid, { translateY: [0, -1.6, 0.4, 0] }, { duration: τmax });
 
   const band = el.querySelector('path[d^="M3 12"]');
-  animate(band, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  animate(band, { translateY: [0, 0.9, -0.3, 0] }, { duration: τmid, delay: τmin });
 
-  const lid = el.querySelector("ellipse");
-  animate(lid, { translateY: [-3, 1, 0] }, { duration: τmin, delay: τmid });
+  const body = el.querySelectorAll('path[d^="M3 5V19"], path[stroke="none"]');
+  animate(body, { translateY: [0, 0.7, -0.25, 0] }, { duration: τmax });
 }

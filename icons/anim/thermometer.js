@@ -1,7 +1,6 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
   const glass = el.querySelector("path");
-  animate(glass, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-  animate(glass, { scaleY: [1, 1.15, 0.95, 1] }, { duration: τmid, delay: τmin });
+  animate(glass, { scaleY: [1, 1.15, 0.94, 1], scaleX: [1, 0.92, 1.04, 1] }, { duration: τmax });
 }

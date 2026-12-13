@@ -230,6 +230,8 @@ The checker compares screenshots in Chromium and Firefox and requires **0 differ
   - An unsafe 90° or 180° turn would visibly snap back; do not write one.
   - `orbit` keeps its carry because its final turn is not a multiple of 90°.
 - `opacity: [1]` is an allowed no-op pinning the end state.
+- A `d` morph targets `<path>` elements with CSS `path("…")` keyframes of matching `M`/`C`/`Z` cubic structure.
+  - Its first and last keyframes must equal each target's authored `d` attribute; read rest with `getAttribute("d")` instead of duplicating it.
 - Do not animate `fill`, `stroke`, `stroke-width` or colour; use geometry, opacity and drawing.
 - Every part must be visible and fully drawn at rest.
 

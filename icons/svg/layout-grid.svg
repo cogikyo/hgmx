@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<rect width="7" height="7" x="3" y="3" rx="1" fill="currentColor" fill-opacity="0"></rect>
-	<rect width="7" height="7" x="14" y="3" rx="1" fill="currentColor" fill-opacity="0"></rect>
-	<rect width="7" height="7" x="14" y="14" rx="1" fill="currentColor" fill-opacity="0"></rect>
-	<rect width="7" height="7" x="3" y="14" rx="1" fill="currentColor" fill-opacity="0"></rect>
+	<path d="M 9 3 C 9.552 3 10 3.448 10 4 C 10 4 10 9 10 9 C 10 9.552 9.552 10 9 10 C 9 10 4 10 4 10 C 3.448 10 3 9.552 3 9 C 3 9 3 4 3 4 C 3 3.448 3.448 3 4 3 C 4 3 9 3 9 3 Z" fill="currentColor" fill-opacity="0"></path>
+	<path d="M 20 3 C 20.552 3 21 3.448 21 4 C 21 4 21 9 21 9 C 21 9.552 20.552 10 20 10 C 20 10 15 10 15 10 C 14.448 10 14 9.552 14 9 C 14 9 14 4 14 4 C 14 3.448 14.448 3 15 3 C 15 3 20 3 20 3 Z" fill="currentColor" fill-opacity="0"></path>
+	<path d="M 20 14 C 20.552 14 21 14.448 21 15 C 21 15 21 20 21 20 C 21 20.552 20.552 21 20 21 C 20 21 15 21 15 21 C 14.448 21 14 20.552 14 20 C 14 20 14 15 14 15 C 14 14.448 14.448 14 15 14 C 15 14 20 14 20 14 Z" fill="currentColor" fill-opacity="0"></path>
+	<path d="M 9 14 C 9.552 14 10 14.448 10 15 C 10 15 10 20 10 20 C 10 20.552 9.552 21 9 21 C 9 21 4 21 4 21 C 3.448 21 3 20.552 3 20 C 3 20 3 15 3 15 C 3 14.448 3.448 14 4 14 C 4 14 9 14 9 14 Z" fill="currentColor" fill-opacity="0"></path>
 </svg>

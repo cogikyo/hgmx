@@ -22,7 +22,7 @@ const rules = {
   easing: ["error", "§2 Easing: no ease, type, repeat, repeatType or repeatDelay"],
   direction: ["error", "§4 Draw: do not use pathOffset"],
   keyframes: ["error", "§6 Return to Rest: start every keyframe array explicitly; opacity: [1] only"],
-  rest: ["error", "§6 Return to Rest: scale 1, translation 0, opacity 1, pathLength 1"],
+  rest: ["error", "§6 Return to Rest: scale 1, translation 0, opacity 1, pathLength 1, or authored d"],
   turn: ["error", "§6 Return to Rest: end rotation at a turn that maps the part onto itself"],
   paint: ["error", "§6 Return to Rest: do not animate fill, stroke, stroke-width or colour"],
   symmetry: ["warning", "§6 Return to Rest: a 90° end needs four-fold symmetry"],
@@ -54,6 +54,9 @@ const resting = {
 const flatTurns = new Set(["rotate", "rotateZ"]);
 const depthTurns = new Set(["rotateX", "rotateY"]);
 const scales = new Set(["scale", "scaleX", "scaleY"]);
+const cubicNum = /-?(?:\d+(?:\.\d+)?|\.\d+)/g;
+const cubicPath = new RegExp(`^M(?:\\s+${cubicNum.source}){2}(?:\\s+C(?:\\s+${cubicNum.source}){6})+\\s+Z$`);
+const cssPath = /^path\("([^"]+)"\)$/;
 const eps = 1e-9;
 
 const near = (a, b) => Math.abs(a - b) < eps;
@@ -280,6 +283,9 @@ class NodeList {
 class Element {
   constructor(tag, attrs, parent, id) {
     internals.set(this, { tag, attrs, parent, children: [], id });
+  }
+  getAttribute(name) {
+    return node(this).attrs.get(String(name)) ?? null;
   }
   querySelector(selector) {
     return select(this, selector)[0] ?? null;
@@ -508,6 +514,32 @@ function forbidden(obj, where, report) {
   }
 }
 
+const cubicCount = (d) =>
+  typeof d === "string" && cubicPath.test(d) && d.match(cubicNum).every((n) => Number.isFinite(Number(n))) ? d.split("C").length - 1 : 0;
+
+function checkPathMorph(at, parts, frames, report) {
+  const parsed = frames.map((f, i) => {
+    const inner = typeof f === "string" ? cssPath.exec(f)?.[1] : null;
+    const n = cubicCount(inner);
+    if (!n) report("keyframes", `${at}: d keyframe ${i + 1} is not a valid cubic CSS path("…"): ${JSON.stringify(f)}`);
+    return { inner, n };
+  });
+  const ok = parsed.every((p) => p.n);
+  if (ok) {
+    parsed.forEach((p, i) => i && p.n !== parsed[0].n && report("keyframes", `${at}: d keyframe ${i + 1} has ${p.n} cubics, expected ${parsed[0].n}`));
+    if (parsed[0].inner !== parsed.at(-1).inner) report("rest", `${at}: d first and last keyframes differ`);
+  }
+  for (const p of parts ?? []) {
+    if (!(p instanceof Element)) continue;
+    const { tag, attrs } = node(p);
+    const authored = attrs.get("d");
+    if (tag !== "path") report("target", `${at}: d target is <${tag}>, not <path>`);
+    else if (!cubicCount(authored)) report("target", `${at}: d target <path> lacks a valid cubic authored d`);
+    else if (ok && (parsed[0].inner !== authored || parsed.at(-1).inner !== authored))
+      report("rest", `${at}: d first and last keyframes must equal target <path>'s authored d`);
+  }
+}
+
 function analyze(name, calls, report) {
   if (calls.length > 4) report("calls", `${calls.length} animate() calls`);
   const beats = new Set();
@@ -547,6 +579,10 @@ function analyze(name, calls, report) {
       const allowedNoop = prop === "opacity" && Array.isArray(frames) && frames.length === 1 && frames[0] === 1;
       if (!allowedNoop && (!Array.isArray(frames) || frames.length < 2)) {
         report("keyframes", `${at}: ${prop} is ${JSON.stringify(frames)}; use an array of at least 2 keyframes`);
+        continue;
+      }
+      if (prop === "d") {
+        checkPathMorph(at, parts, frames, report);
         continue;
       }
       if (!frames.every((f) => typeof f === "number" && Number.isFinite(f))) {

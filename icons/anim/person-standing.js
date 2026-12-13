@@ -1,9 +1,9 @@
 import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const body = el.querySelectorAll("path");
-  animate(body, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmax });
+  const arms = el.querySelector('path[d^="m6 8"]');
+  animate(arms, { scaleY: [1, 0.65, 1.15, 1], translateY: [0, -1, 0.3, 0] }, { duration: τmax });
 
   const head = el.querySelector("circle");
-  animate(head, { translateY: [1, -2, 0] }, { duration: τmin, delay: τmid });
+  animate(head, { translateY: [0, -1.8, 0.4, 0] }, { duration: τmid, delay: τmin });
 }
