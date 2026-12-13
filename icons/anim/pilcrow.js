@@ -1,8 +1,6 @@
-import { animate, stagger, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const bowl = el.querySelector('path[d^="M19 4"]');
-  animate(bowl, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid });
-  const stems = el.querySelectorAll('path[d$="v16"]');
-  animate(stems, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmin, delay: stagger(0.06, { startDelay: τmin }) });
+  const mark = el.querySelector("g");
+  animate(mark, { scaleY: [1, 0.86, 1.08, 1], scaleX: [1, 1.08, 0.96, 1], translateY: [0, -1, 0.3, 0] }, { duration: τmax });
 }

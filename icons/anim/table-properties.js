@@ -1,10 +1,11 @@
-import { animate, stagger, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const frame = el.querySelector("rect");
-  animate(frame, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-  const rows = el.querySelectorAll('path[d$="H3"]');
-  animate(rows, { scaleX: [0, 1], opacity: [0, 1] }, { duration: 0.3, delay: stagger(0.06, { startDelay: τmin }) });
   const column = el.querySelector('path[d="M15 3v18"]');
-  animate(column, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  animate(column, { translateX: [0, -2, 0.6, 0] }, { duration: τmax });
+
+  const [left, right] = el.querySelectorAll('path[stroke="none"]');
+  animate(left, { scaleX: [1, 0.82, 1.05, 1] }, { duration: τmax });
+
+  animate(right, { scaleX: [1, 1.38, 0.88, 1] }, { duration: τmax });
 }

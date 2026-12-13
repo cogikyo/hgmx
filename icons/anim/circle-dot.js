@@ -1,8 +1,9 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const ring = el.querySelector('circle[r="10"]');
-  animate(ring, { scale: [1, 0.85, 1] }, { duration: τmid });
-  const dot = el.querySelector('circle[r="1"]');
-  animate(dot, { scale: [0, 1.75, 1], opacity: [0, 1] }, { duration: 0.3, delay: τmin });
+  const ring = el.querySelector("g.ring");
+  animate(ring, { scale: [1, 0.9, 1.04, 1] }, { duration: τmax });
+
+  const dot = el.querySelector("g.dot");
+  animate(dot, { scale: [1, 1.45, 0.92, 1] }, { duration: τmid, delay: τmin });
 }

@@ -2,7 +2,8 @@ import { animate, stagger, τmid, τmin } from "../motion.js";
 
 export default function (el) {
   const thumbs = el.querySelectorAll("rect");
-  animate(thumbs, { scale: [0, 1.25, 1], opacity: [0, 1] }, { duration: τmid, delay: stagger(τmin) });
+  animate(thumbs, { scale: [1, 1.16, 0.94, 1] }, { duration: 0.3, delay: stagger(0.12) });
+
   const lines = el.querySelectorAll("path");
-  animate(lines, { translateX: [-3, 0], opacity: [0, 1] }, { duration: τmin, delay: stagger(0.06, { startDelay: τmin }) });
+  animate(lines, { translateX: [0, 1.8, -0.4, 0] }, { duration: τmid, delay: stagger(0.06, { startDelay: τmin }) });
 }

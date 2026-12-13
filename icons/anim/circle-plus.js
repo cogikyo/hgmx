@@ -1,9 +1,9 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const ring = el.querySelector("circle");
-  animate(ring, { pathLength: [0, 1], opacity: [0.5, 1], rotate: [270, 90] }, { duration: τmid });
+  const badge = el.querySelector("g.badge");
+  animate(badge, { scale: [1, 0.9, 1.08, 1] }, { duration: τmax });
 
-  const plus = el.querySelectorAll("path");
-  animate(plus, { scale: [0, 1.25, 1], rotate: [0, 180] }, { duration: τmid, delay: τmin });
+  const plus = el.querySelectorAll('path[stroke-opacity="1"], path[stroke="none"]');
+  animate(plus, { rotate: [0, 180] }, { duration: τmax });
 }

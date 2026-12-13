@@ -1,7 +1,6 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
   const caret = el.querySelector("g");
-  animate(caret, { scaleY: [0, 1.15, 1] }, { duration: τmid });
-  animate(caret, { opacity: [1, 0, 1] }, { duration: τmin, delay: τmid });
+  animate(caret, { scaleY: [1, 0.86, 1.1, 1], translateX: [0, 1.8, -0.4, 0] }, { duration: τmax });
 }

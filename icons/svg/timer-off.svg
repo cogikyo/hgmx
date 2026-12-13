@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<path d="M10 2h4"></path>
-	<path d="M4.6 11a8 8 0 0 0 1.7 8.7 8 8 0 0 0 8.7 1.7"></path>
-	<path d="M7.4 7.4a8 8 0 0 1 10.3 1 8 8 0 0 1 .9 10.2"></path>
-	<path d="m2 2 20 20"></path>
-	<path transform-origin="12px 14px" d="M12 12v-2"></path>
+	<path d="M10 2h4" stroke-width="1.5"></path>
+	<g class="body" transform-origin="12px 14px">
+		<path d="M4.6 11a8 8 0 0 0 1.7 8.7 8 8 0 0 0 8.7 1.7"></path>
+		<path d="M7.4 7.4a8 8 0 0 1 10.3 1 8 8 0 0 1 .9 10.2"></path>
+		<path transform-origin="12px 14px" d="M12 12v-2" stroke-opacity="1"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" d="M4.6 11a8 8 0 0 0 1.7 8.7 8 8 0 0 0 8.7 1.7zM7.4 7.4a8 8 0 0 1 10.3 1 8 8 0 0 1 .9 10.2L13 13V9.2a1 1 0 0 0-2 0V11z"></path>
+	</g>
+	<path d="m2 2 20 20" stroke-width="1.5"></path>
 </svg>

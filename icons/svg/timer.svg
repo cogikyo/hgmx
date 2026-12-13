@@ -1,5 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<line x1="10" x2="14" y1="2" y2="2"></line>
-	<line transform-origin="12px 14px" x1="12" x2="15" y1="14" y2="11"></line>
+	<line x1="10" x2="14" y1="2" y2="2" stroke-width="1.5"></line>
+	<line transform-origin="12px 14px" x1="12" x2="15" y1="14" y2="11" stroke-opacity="1"></line>
 	<circle cx="12" cy="14" r="8"></circle>
+	<path transform-origin="12px 14px" fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M12 6a8 8 0 1 0 0 16a8 8 0 1 0 0-16zM11.293 13.293l3.7-3.7a1 1 0 0 1 1.414 1.414l-3.7 3.7a1 1 0 0 1-1.414-1.414z"></path>
 </svg>

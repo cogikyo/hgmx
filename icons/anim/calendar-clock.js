@@ -1,8 +1,9 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid } from "../motion.js";
 
 export default function (el) {
-  const page = el.querySelector('path[d^="M21 7.338"]');
-  animate(page, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-  const hands = el.querySelector('path[d^="M16 14"]');
-  animate(hands, { rotate: [0, 360] }, { duration: τmid, delay: τmin });
+  const page = el.querySelector("g.page");
+  animate(page, { translateY: [0, -1, 0.3, 0] }, { duration: τmid });
+
+  const hands = el.querySelectorAll('path[d^="M16 14"], :scope > path[stroke="none"]');
+  animate(hands, { rotate: [0, 360] }, { duration: τmax });
 }

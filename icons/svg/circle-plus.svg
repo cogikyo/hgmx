@@ -1,5 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<circle cx="12" cy="12" r="10"></circle>
-	<path d="M8 12h8"></path>
-	<path d="M12 8v8"></path>
+	<g class="badge">
+		<circle cx="12" cy="12" r="10"></circle>
+		<path d="M8 12h8" stroke-opacity="1"></path>
+		<path d="M12 8v8" stroke-opacity="1"></path>
+		<path transform-origin="12px 12px" fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20zM11 8a1 1 0 0 1 2 0v3h3a1 1 0 0 1 0 2h-3v3a1 1 0 0 1-2 0v-3H8a1 1 0 0 1 0-2h3z"></path>
+	</g>
 </svg>

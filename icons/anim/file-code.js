@@ -1,12 +1,12 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const page = el.querySelector('path[d^="M6 22"]');
-  animate(page, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const page = el.querySelector("g");
+  animate(page, { translateY: [0, -1.4, 0.4, 0], scale: [1, 1.05, 0.97, 1] }, { duration: τmax });
 
   const open = el.querySelector('path[d^="M10 12.5"]');
-  animate(open, { translateX: [2, -1, 0], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  animate(open, { translateX: [0, -1.8, 0.5, 0] }, { duration: τmid, delay: τmin });
 
   const close = el.querySelector('path[d^="m14 12.5"]');
-  animate(close, { translateX: [-2, 1, 0], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  animate(close, { translateX: [0, 1.8, -0.5, 0] }, { duration: τmid, delay: τmin });
 }

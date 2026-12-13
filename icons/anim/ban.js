@@ -1,8 +1,6 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const ring = el.querySelector("circle");
-  animate(ring, { pathLength: [0, 1], opacity: [0.5, 1], rotate: [270, 90] }, { duration: τmid });
-  const slash = el.querySelector("path");
-  animate(slash, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const sign = el.querySelector("g");
+  animate(sign, { translateX: [0, -2.2, 2.2, -1.2, 0], rotate: [0, -6, 6, -3, 0] }, { duration: τmax });
 }

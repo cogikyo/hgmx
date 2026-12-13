@@ -1,9 +1,9 @@
-import { animate, stagger, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const glyph = ["M2 5", "M7 2", "m4 14", "m5 8"].map((d) => el.querySelector(`path[d^="${d}"]`));
-  animate(glyph, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmin, delay: stagger(0.06) });
+  const cjk = el.querySelector("g.cjk");
+  animate(cjk, { translateX: [0, 0.7, -0.2, 0], translateY: [0, 0.7, -0.2, 0], scale: [1, 0.94, 1.06, 1] }, { duration: τmax });
 
-  const letter = el.querySelectorAll('path[d^="m22 22"], path[d^="M14 18"]');
-  animate(letter, { translateX: [-6, 1, 0], translateY: [-6, 1, 0], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const latin = el.querySelector("g.latin");
+  animate(latin, { translateX: [0, -0.4, 0.2, 0], translateY: [0, -0.4, 0.2, 0], scale: [1, 1.12, 0.96, 1] }, { duration: τmid, delay: τmin });
 }

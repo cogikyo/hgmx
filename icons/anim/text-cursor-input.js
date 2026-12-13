@@ -1,10 +1,9 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid } from "../motion.js";
 
 export default function (el) {
-  const field = el.querySelectorAll('path[d^="M13 8"], path[d^="M5 16"]');
-  animate(field, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const field = el.querySelector("g.field");
+  animate(field, { scaleX: [1, 1.05, 0.98, 1] }, { duration: τmid });
 
-  const caret = el.querySelector("g");
-  animate(caret, { scaleY: [0, 1.15, 1] }, { duration: τmid });
-  animate(caret, { opacity: [1, 0, 1] }, { duration: τmin, delay: τmid });
+  const caret = el.querySelector("g.caret");
+  animate(caret, { translateX: [0, 1.4, -0.4, 0], scaleY: [1, 0.88, 1.08, 1] }, { duration: τmax });
 }
