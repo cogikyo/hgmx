@@ -1,12 +1,12 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const walls = el.querySelector('path[d^="M4 10.95"]');
-  animate(walls, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const store = el.querySelector("g.store");
+  animate(store, { scaleY: [1, 0.93, 1.04, 1] }, { duration: τmax });
 
-  const awning = el.querySelector('path[d^="M17.774"]');
-  animate(awning, { translateY: [-4, 1, 0], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const awning = el.querySelector("g.awning");
+  animate(awning, { scaleY: [1, 1.12, 0.94, 1], scaleX: [1, 1.04, 0.98, 1] }, { duration: τmid });
 
   const door = el.querySelector('path[d^="M15 21"]');
-  animate(door, { scaleY: [0, 1.25, 1] }, { duration: τmin, delay: τmid });
+  animate(door, { scaleY: [1, 0.82, 1.06, 1] }, { duration: τmin, delay: τmid });
 }

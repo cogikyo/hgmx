@@ -1,16 +1,9 @@
 import { animate, stagger, τmax } from "../motion.js";
 
 export default function (el) {
-  const paths = el.querySelectorAll("path");
+  const scroll = el.querySelector("g");
+  animate(scroll, { scaleY: [1, 0.88, 1.07, 1], translateY: [0, -1.2, 0.4, 0] }, { duration: τmax });
 
-  const scrollPaths = [paths[2], paths[3]];
-  animate(scrollPaths, { y: [-10, 2, 0] }, { duration: τmax });
-  animate(scrollPaths, { pathLength: [0, 1] }, { duration: τmax });
-
-  const textPaths = [paths[1], paths[0]];
-  animate(
-    textPaths,
-    { opacity: [0, 1], x: [-3, 0], y: [-2, 0] },
-    { duration: 0.3, delay: stagger(0.12) },
-  );
+  const lines = [el.querySelector('path[d="M15 8h-5"]'), el.querySelector('path[d="M15 12h-5"]')];
+  animate(lines, { translateX: [0, 1.6, -0.4, 0] }, { duration: 0.3, delay: stagger(0.12) });
 }

@@ -1,8 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 	<g>
-		<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"></path>
-		<path d="M21 3v5h-5"></path>
-		<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"></path>
-		<path d="M8 16H3v5"></path>
+		<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" stroke-opacity="1"></path>
+		<path d="M21 3v5h-5" stroke-opacity="1"></path>
+		<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" stroke-opacity="1"></path>
+		<path d="M8 16H3v5" stroke-opacity="1"></path>
 	</g>
+	<path transform-origin="12px 12px" fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M12 1.25a10.75 10.75 0 1 0 0 21.5a10.75 10.75 0 1 0 0-21.5zM5.85 12A6.15 6.15 0 0 1 15.024 6.645L15.029 6.677A0.85 0.85 0 0 1 16.712 6.44L17.018 8.619A0.85 0.85 0 0 1 16.295 9.579L14.215 9.871A0.85 0.85 0 0 1 13.979 8.188L14.234 8.152A4.45 4.45 0 0 0 7.55 12A0.85 0.85 0 0 1 5.85 12zM18.15 12A6.15 6.15 0 0 1 8.976 17.355L8.971 17.323A0.85 0.85 0 0 1 7.288 17.56L6.982 15.381A0.85 0.85 0 0 1 7.705 14.421L9.785 14.129A0.85 0.85 0 0 1 10.021 15.812L9.766 15.848A4.45 4.45 0 0 0 16.45 12A0.85 0.85 0 0 1 18.15 12z"></path>
 </svg>

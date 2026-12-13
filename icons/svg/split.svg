@@ -1,8 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<g>
-		<path d="M16 3h5v5"></path>
-		<path d="m15 9 6-6"></path>
+	<g class="right">
+		<path d="M16 3h5v5" stroke-opacity="1"></path>
+		<path d="m15 9 6-6" stroke-opacity="1"></path>
 	</g>
-	<path d="M8 3H3v5"></path>
-	<path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3"></path>
+	<g class="left" transform-origin="12px 22px">
+		<path d="M8 3H3v5" stroke-opacity="1"></path>
+		<path d="M12 22v-8.3a4 4 0 0 0-1.172-2.872L3 3" stroke-opacity="1"></path>
+	</g>
+	<path transform-origin="12px 12px" fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M12 1.25a10.75 10.75 0 1 0 0 21.5a10.75 10.75 0 1 0 0-21.5zM12.8 17.1L12.8 13.16A3.6 3.6 0 0 0 11.746 10.614L9.631 8.5L10.4 8.5A0.8 0.8 0 0 0 10.4 6.9L7.7 6.9A0.8 0.8 0 0 0 6.9 7.7L6.9 10.4A0.8 0.8 0 0 0 8.5 10.4L8.5 9.631L10.614 11.746A2 2 0 0 1 11.2 13.16L11.2 17.1A0.8 0.8 0 0 0 12.8 17.1zM13.334 9.534L14.369 8.5L13.6 8.5A0.8 0.8 0 0 1 13.6 6.9L16.3 6.9A0.8 0.8 0 0 1 17.1 7.7L17.1 10.4A0.8 0.8 0 0 1 15.5 10.4L15.5 9.631L14.466 10.666A0.8 0.8 0 0 1 13.334 9.534z"></path>
 </svg>

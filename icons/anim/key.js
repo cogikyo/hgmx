@@ -1,9 +1,10 @@
-import { animate, τmax, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
   const key = el.querySelector("g");
-  animate(key, { translateX: [4, -1, 0], translateY: [-4, 1, 0] }, { duration: τmax });
-
-  const bow = el.querySelector("circle");
-  animate(bow, { scale: [1, 1.25, 1] }, { duration: τmin, delay: τmid });
+  animate(
+    key,
+    { rotate: [0, 18, -10, 4, 0], translateX: [0, -1.8, 0.4, 0], translateY: [0, 1.8, -0.4, 0] },
+    { duration: τmax },
+  );
 }

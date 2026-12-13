@@ -1,12 +1,9 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const shield = el.querySelector('path[d^="M20 13"]');
-  animate(shield, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-
-  const body = el.querySelector('path[d^="M6.376"]');
-  animate(body, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmin, delay: τmin });
+  const shield = el.querySelector("g");
+  animate(shield, { scale: [1, 0.94, 1.06, 1], translateY: [0, -1.4, 0.3, 0] }, { duration: τmax });
 
   const head = el.querySelector("circle");
-  animate(head, { translateY: [1, -2, 0] }, { duration: τmin, delay: τmid });
+  animate(head, { translateY: [0, -1.6, 0.4, 0] }, { duration: τmid, delay: τmin });
 }

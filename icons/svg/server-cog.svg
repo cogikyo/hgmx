@@ -8,9 +8,16 @@
 		<path d="m14.772 13.148.923.383"></path>
 		<path d="m9.228 10.852-.923-.383"></path>
 		<path d="m9.228 13.148-.923.383"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6zM12 10.65a1.35 1.35 0 1 0 0 2.7a1.35 1.35 0 1 0 0-2.7z"></path>
 	</g>
-	<path d="M4.5 10H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-.5"></path>
-	<path d="M4.5 14H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2h-.5"></path>
-	<path d="M6 18h.01"></path>
-	<path d="M6 6h.01"></path>
+	<g class="rack">
+		<path d="M4.5 10H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-.5"></path>
+		<path d="M6 6h.01" stroke-opacity="1"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M4 2h16a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-1.876a.75.75 0 0 1-.5-.19A6.25 6.25 0 0 0 6.376 9.81a.75.75 0 0 1-.5.19H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM5.25 4.75a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5z"></path>
+	</g>
+	<g class="rack">
+		<path d="M4.5 14H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2h-.5"></path>
+		<path d="M6 18h.01" stroke-opacity="1"></path>
+		<path fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M4 22h16a2 2 0 0 0 2-2v-4a2 2 0 0 0-2-2h-1.876a.75.75 0 0 0-.5.19A6.25 6.25 0 0 1 6.376 14.19a.75.75 0 0 0-.5-.19H4a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2zM5.25 16.75a1.25 1.25 0 1 0 0 2.5a1.25 1.25 0 1 0 0-2.5z"></path>
+	</g>
 </svg>

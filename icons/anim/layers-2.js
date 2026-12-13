@@ -1,9 +1,9 @@
-import { animate, τmid } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
   const top = el.querySelector('path[d^="M13 13.74"]');
-  animate(top, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  animate(top, { translateY: [0, -1.8, 0.4, 0] }, { duration: τmax });
 
-  const under = el.querySelector('path[d^="m20 14.285"]');
-  animate(under, { translateY: [-5, 1, 0], opacity: [0, 1] }, { duration: 0.3 });
+  const under = el.querySelector("g.under");
+  animate(under, { translateY: [0, 1.8, -0.4, 0] }, { duration: τmax });
 }

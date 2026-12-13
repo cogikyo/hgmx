@@ -1,9 +1,9 @@
-import { animate, stagger, τmid, τmin } from "../motion.js";
+import { animate, stagger, τmax, τmin } from "../motion.js";
 
 export default function (el) {
-  const branches = el.querySelectorAll('path[d^="M3 5"], path[d^="M3 3"]');
-  animate(branches, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid });
+  const branches = el.querySelector("g");
+  animate(branches, { scaleX: [1, 1.14, 0.96, 1] }, { duration: τmax });
 
   const folders = el.querySelectorAll('path[d^="M20 10"], path[d^="M20 21"]');
-  animate(folders, { translateX: [-4, 1, 0], opacity: [0, 1] }, { duration: 0.3, delay: stagger(0.06, { startDelay: τmin }) });
+  animate(folders, { translateX: [0, 2, -0.5, 0] }, { duration: 0.3, delay: stagger(0.09, { startDelay: τmin }) });
 }

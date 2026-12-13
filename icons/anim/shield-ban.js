@@ -1,9 +1,6 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const shield = el.querySelector('path[d^="M20 13"]');
-  animate(shield, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
-
-  const slash = el.querySelector('path[d^="m4.243"]');
-  animate(slash, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const shield = el.querySelector("g");
+  animate(shield, { translateX: [0, -2.2, 2.2, -1.2, 0], rotate: [0, -5, 5, -2, 0] }, { duration: τmax });
 }

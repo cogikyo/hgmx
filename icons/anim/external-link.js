@@ -1,9 +1,9 @@
 import { animate, τmax, τmid } from "../motion.js";
 
 export default function (el) {
-  const arrow = el.querySelector("g");
-  animate(arrow, { translateX: [-4, 2, 0], translateY: [4, -2, 0], opacity: [0, 1] }, { duration: τmax });
+  const arrow = el.querySelector("g.arrow");
+  animate(arrow, { translateX: [0, 2.2, -0.5, 0], translateY: [0, -2.2, 0.5, 0] }, { duration: τmax });
 
-  const frame = el.querySelector('path[d^="M18 13"]');
-  animate(frame, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const box = el.querySelector("g.box");
+  animate(box, { translateX: [0, -0.6, 0.2, 0], translateY: [0, 0.6, -0.2, 0] }, { duration: τmid });
 }

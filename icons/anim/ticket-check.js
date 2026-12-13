@@ -1,10 +1,9 @@
-import { animate, τmid, τmin } from "../motion.js";
+import { animate, τmax, τmid, τmin } from "../motion.js";
 
 export default function (el) {
-  const ticket = el.querySelector('path[d^="M2 9"]');
-  animate(ticket, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const ticket = el.querySelector("g");
+  animate(ticket, { scale: [1, 0.92, 1.07, 1], translateY: [0, -1, 0.3, 0] }, { duration: τmax });
 
   const tick = el.querySelector('path[d^="m9 12"]');
-  animate(tick, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
-  animate(tick, { scale: [1, 1.25, 1] }, { duration: τmin, delay: τmid });
+  animate(tick, { scale: [1, 1.28, 0.94, 1] }, { duration: τmid, delay: τmin });
 }

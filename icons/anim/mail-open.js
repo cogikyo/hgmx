@@ -1,9 +1,6 @@
-import { animate, τmax, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const envelope = el.querySelector('path[d^="M21.2"]');
-  animate(envelope, { scaleY: [0.85, 1.1, 1] }, { duration: τmax });
-
-  const fold = el.querySelector('path[d^="m22 10"]');
-  animate(fold, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const envelope = el.querySelector("g");
+  animate(envelope, { scaleY: [1, 0.88, 1.1, 1], scaleX: [1, 1.05, 0.97, 1], translateY: [0, 0.8, -1.2, 0] }, { duration: τmax });
 }

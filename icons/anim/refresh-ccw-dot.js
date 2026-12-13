@@ -5,5 +5,8 @@ export default function (el) {
   animate(arrows, { rotate: [0, -360], scale: [1, 0.85, 1] }, { duration: τmax });
 
   const dot = el.querySelector("circle");
-  animate(dot, { scale: [0, 1.25, 1] }, { duration: τmid, delay: τmin });
+  animate(dot, { scale: [1, 1.45, 0.9, 1] }, { duration: τmid, delay: τmin });
+
+  const fill = el.querySelector('path[stroke="none"]');
+  animate(fill, { rotate: [0, -360], scale: [1, 0.88, 1] }, { duration: τmax });
 }

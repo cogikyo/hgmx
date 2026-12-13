@@ -1,9 +1,9 @@
-import { animate, τmax, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
   const front = el.querySelector("rect");
-  animate(front, { translateX: [-6, 1, 0], translateY: [-6, 1, 0] }, { duration: τmax });
+  animate(front, { translateX: [0, 1.8, -0.4, 0], translateY: [0, 1.8, -0.4, 0] }, { duration: τmax });
 
-  const back = el.querySelector("path");
-  animate(back, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmid, delay: τmin });
+  const back = el.querySelector("g.back");
+  animate(back, { translateX: [0, -1.2, 0.3, 0], translateY: [0, -1.2, 0.3, 0] }, { duration: τmax });
 }

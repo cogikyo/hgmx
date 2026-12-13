@@ -1,9 +1,9 @@
-import { animate, stagger, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const box = el.querySelectorAll('path[d^="M20 13"], path[d^="M12 22"]');
-  animate(box, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const flaps = el.querySelector("g.flaps");
+  animate(flaps, { translateY: [0, -1.6, 0.3, 0], scale: [1, 1.04, 0.99, 1] }, { duration: τmax });
 
-  const flaps = el.querySelectorAll('path[d^="M15.17"], path[d^="M21 12.43"]');
-  animate(flaps, { translateY: [0, -3, 1, 0] }, { duration: 0.3, delay: stagger(0.06, { startDelay: τmin }) });
+  const box = el.querySelector("g.box");
+  animate(box, { translateY: [0, 0.8, -0.2, 0] }, { duration: τmax });
 }

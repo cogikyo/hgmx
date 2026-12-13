@@ -1,11 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-	<g class="up">
-		<path d="m6 9 3-3 3 3"></path>
-		<path d="M9 6v6"></path>
-	</g>
-	<rect width="20" height="20" x="2" y="2" rx="2"></rect>
-	<g class="down">
-		<path d="M15 18v-6"></path>
-		<path d="m18 15-3 3-3-3"></path>
+	<g class="tile">
+		<g class="up">
+			<path d="m6 9 3-3 3 3" stroke-opacity="1"></path>
+			<path d="M9 6v6" stroke-opacity="1"></path>
+		</g>
+		<rect width="20" height="20" x="2" y="2" rx="2"></rect>
+		<g class="down">
+			<path d="M15 18v-6" stroke-opacity="1"></path>
+			<path d="m18 15-3 3-3-3" stroke-opacity="1"></path>
+		</g>
+		<path fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M4 2h16a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM8.15 12L8.15 8.052L6.601 9.601A0.85 0.85 0 0 1 5.399 8.399L8.399 5.399A0.85 0.85 0 0 1 9.601 5.399L12.601 8.399A0.85 0.85 0 0 1 11.399 9.601L9.85 8.052L9.85 12A0.85 0.85 0 0 1 8.15 12zM15.85 12L15.85 15.948L17.399 14.399A0.85 0.85 0 0 1 18.601 15.601L15.601 18.601A0.85 0.85 0 0 1 14.399 18.601L11.399 15.601A0.85 0.85 0 0 1 12.601 14.399L14.15 15.948L14.15 12A0.85 0.85 0 0 1 15.85 12z"></path>
 	</g>
 </svg>

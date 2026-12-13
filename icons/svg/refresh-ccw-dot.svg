@@ -1,9 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 	<g>
-		<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path>
-		<path d="M3 3v5h5"></path>
-		<path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"></path>
-		<path d="M16 16h5v5"></path>
+		<path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" stroke-opacity="1"></path>
+		<path d="M3 3v5h5" stroke-opacity="1"></path>
+		<path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" stroke-opacity="1"></path>
+		<path d="M16 16h5v5" stroke-opacity="1"></path>
 	</g>
-	<circle cx="12" cy="12" r="1"></circle>
+	<circle cx="12" cy="12" r="1" stroke-opacity="1"></circle>
+	<path transform-origin="12px 12px" fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M12 1.25a10.75 10.75 0 1 0 0 21.5a10.75 10.75 0 1 0 0-21.5zM18.32 12A6.32 6.32 0 0 0 8.783 6.56L8.77 6.648A0.82 0.82 0 0 0 7.146 6.42L6.854 8.5A0.82 0.82 0 0 0 7.552 9.426L9.532 9.704A0.82 0.82 0 0 0 9.761 8.08L9.5 8.044A4.68 4.68 0 0 1 16.68 12A0.82 0.82 0 0 0 18.32 12zM5.68 12A6.32 6.32 0 0 0 15.217 17.44L15.23 17.352A0.82 0.82 0 0 0 16.854 17.58L17.146 15.5A0.82 0.82 0 0 0 16.448 14.574L14.468 14.296A0.82 0.82 0 0 0 14.239 15.92L14.5 15.956A4.68 4.68 0 0 1 7.32 12A0.82 0.82 0 0 0 5.68 12zM12 10.55a1.45 1.45 0 1 0 0 2.9a1.45 1.45 0 1 0 0-2.9z"></path>
 </svg>

@@ -1,7 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
 	<g>
-		<path d="M12 3v12"></path>
-		<path d="m17 8-5-5-5 5"></path>
+		<path d="M12 3v12" stroke-opacity="1"></path>
+		<path d="m17 8-5-5-5 5" stroke-opacity="1"></path>
 	</g>
-	<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+	<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" stroke-opacity="1"></path>
+	<path fill="currentColor" fill-opacity="0" stroke="none" fill-rule="evenodd" d="M12 1.25a10.75 10.75 0 1 0 0 21.5a10.75 10.75 0 1 0 0-21.5zM11.1 12.6L11.1 9.173L9.836 10.436A0.9 0.9 0 0 1 8.564 9.164L11.364 6.364A0.9 0.9 0 0 1 12.636 6.364L15.436 9.164A0.9 0.9 0 0 1 14.164 10.436L12.9 9.173L12.9 12.6A0.9 0.9 0 0 1 11.1 12.6zM6.6 14.25A0.9 0.9 0 0 1 8.4 14.25L8.4 14.95A0.4 0.4 0 0 0 8.8 15.35L15.2 15.35A0.4 0.4 0 0 0 15.6 14.95L15.6 14.25A0.9 0.9 0 0 1 17.4 14.25L17.4 14.95A2.2 2.2 0 0 1 15.2 17.15L8.8 17.15A2.2 2.2 0 0 1 6.6 14.95z"></path>
 </svg>

@@ -1,9 +1,9 @@
-import { animate, stagger, τmid, τmin } from "../motion.js";
+import { animate, stagger, τmax } from "../motion.js";
 
 export default function (el) {
-  const bubble = el.querySelector('path[d^="M22 17"]');
-  animate(bubble, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const bubble = el.querySelector("g");
+  animate(bubble, { translateY: [0, -1.4, 0.4, 0], rotate: [0, -3, 1, 0] }, { duration: τmax });
 
   const lines = ["M7 7", "M7 11", "M7 15"].map((d) => el.querySelector(`path[d^="${d}"]`));
-  animate(lines, { pathLength: [0, 1], opacity: [0, 1] }, { duration: τmin, delay: stagger(0.06, { startDelay: τmin }) });
+  animate(lines, { translateX: [0, 1.6, -0.4, 0] }, { duration: 0.3, delay: stagger(0.06) });
 }

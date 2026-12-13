@@ -1,9 +1,9 @@
-import { animate, stagger, τmid, τmin } from "../motion.js";
+import { animate, τmax } from "../motion.js";
 
 export default function (el) {
-  const folder = el.querySelector('path[d^="M20 20"]');
-  animate(folder, { pathLength: [0, 1], opacity: [0.5, 1] }, { duration: τmid });
+  const folder = el.querySelector("g");
+  animate(folder, { rotate: [0, -5, 5, -2.5, 0] }, { duration: τmax });
 
   const bars = el.querySelectorAll('path[d^="m9.5"], path[d^="m14.5"]');
-  animate(bars, { scale: [0, 1.25, 1], rotate: [0, 180] }, { duration: τmin, delay: stagger(τmin, { startDelay: τmin }) });
+  animate(bars, { scale: [1, 0.84, 1.16, 1], rotate: [0, 180] }, { duration: 0.3 });
 }
