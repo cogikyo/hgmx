@@ -126,6 +126,9 @@
 // The cause goes only to the server log, so a visitor cannot tell which passkeys are registered.
 // passkey.js shows server text when there is some, and otherwise its own messages.
 // A [data-auth-problem] element may word those with data-auth-cancelled, data-auth-unsupported and data-auth-failed.
+// passkey.js sets data-auth-problem to "gone" for an HTTP 410 with a JSON "problem" message and "unsupported" for NotSupportedError.
+// An empty value means a retry can work.
+// After failure, focus returns to the button only if it had focus and no other control took it.
 //
 // # Overriding a page
 //

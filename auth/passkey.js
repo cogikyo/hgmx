@@ -8,7 +8,12 @@ const messages = {
 
 const keys = { NotAllowedError: "authCancelled", NotSupportedError: "authUnsupported" };
 
-class Problem extends Error {}
+class Problem extends Error {
+  constructor(message, status) {
+    super(message);
+    this.status = status;
+  }
+}
 
 async function post(url, body, signal) {
   const res = await fetch(url, {
@@ -20,7 +25,7 @@ async function post(url, body, signal) {
   });
   if (res.status === 204) return {};
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw data.problem ? new Problem(data.problem) : new Error(res.statusText);
+  if (!res.ok) throw data.problem ? new Problem(data.problem, res.status) : new Error(res.statusText);
   return data;
 }
 
@@ -45,15 +50,46 @@ async function register(token) {
   await post(`${path}/finish`, JSON.stringify(invite ? { token, credential: data } : data));
 }
 
-function show(el, err) {
+const linkRoot = '[data-auth="link"]';
+const goneProblem = '[data-auth-problem="gone"]';
+let failedInvite;
+
+function clearProblem(problem) {
+  problem.dataset.authProblem = "";
+  problem.textContent = "";
+}
+
+function resetInvite() {
+  if (!failedInvite || !location.hash || location.hash === failedInvite.hash) return;
+  const { button, problem } = failedInvite;
+  failedInvite = undefined;
+  button.removeAttribute("aria-disabled");
+  clearProblem(problem);
+}
+
+addEventListener("hashchange", () => {
+  if (!location.hash) return;
+  resetInvite();
+  const problem = document.querySelector(linkRoot)?.querySelector(goneProblem);
+  if (problem) clearProblem(problem);
+});
+
+function show(el, err, inviteHash) {
   const problem = el.closest("[data-auth]")?.querySelector("[data-auth-problem]");
   if (!problem) return;
+  problem.dataset.authProblem =
+    err instanceof Problem && err.status === 410 ? "gone" : err.name === "NotSupportedError" ? "unsupported" : "";
   if (err instanceof Problem) {
     problem.textContent = err.message;
-    return;
+  } else {
+    const key = keys[err.name] ?? "authFailed";
+    problem.textContent = problem.dataset[key] || messages[key];
   }
-  const key = keys[err.name] ?? "authFailed";
-  problem.textContent = problem.dataset[key] || messages[key];
+  if (inviteHash !== undefined) {
+    failedInvite = { button: el, problem, hash: inviteHash };
+    if (problem.dataset.authProblem === "gone") el.ariaDisabled = "true";
+    resetInvite();
+  }
 }
 
 let autofill;
@@ -81,26 +117,40 @@ async function scan() {
 
 document.addEventListener("click", async (event) => {
   const button = event.target.closest("[data-auth-passkey]");
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || button.ariaDisabled === "true") return;
   if (!supported()) {
     show(button, new DOMException("", "NotSupportedError"));
     return;
   }
   autofill?.abort();
   autofill = undefined;
+  const focused = document.activeElement === button;
+  const action = button.dataset.authPasskey;
+  const inviteHash = action === "invite" ? location.hash : undefined;
   button.disabled = true;
   try {
-    if (button.dataset.authPasskey === "invite") {
-      await register(location.hash.slice(1));
+    if (inviteHash !== undefined) {
+      await register(inviteHash.slice(1));
       location.replace(button.dataset.next);
       return;
     }
-    if (button.dataset.authPasskey === "register") await register();
+    if (action === "register") await register();
     else await signIn();
     location.assign(button.dataset.next || "/");
   } catch (err) {
-    show(button, err);
+    if (
+      action === "register" &&
+      button.closest('[data-auth="passkey"]') &&
+      err instanceof Problem &&
+      (err.status === 401 || err.status === 403)
+    ) {
+      location.reload();
+      return;
+    }
+    show(button, err, inviteHash);
     button.disabled = false;
+    const now = document.activeElement;
+    if (focused && (!now || now === document.body || now === button)) button.focus();
     scan();
   }
 });
@@ -110,7 +160,12 @@ document.addEventListener(
   "submit",
   (event) => {
     const token = event.target.querySelector("[data-auth-link-token]");
-    if (token) token.value = location.hash.slice(1);
+    if (!token) return;
+    if (event.target.closest(linkRoot)?.querySelector(goneProblem)) {
+      event.preventDefault();
+      return;
+    }
+    token.value = location.hash.slice(1);
   },
   true,
 );
