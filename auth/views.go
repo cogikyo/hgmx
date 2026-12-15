@@ -15,10 +15,12 @@ type Views struct {
 	Code      func(CodeView) templ.Component
 	Link      func(LinkView) templ.Component
 	Passkey   func(PasskeyView) templ.Component // Where a CLI sign-in link lands.
+	Invite    func(InviteView) templ.Component
 	Email     func(LinkView) templ.Component
 	Account   func(AccountView) templ.Component
 	Continue  func(ContinueView) templ.Component
 	Forbidden func(ForbiddenView) templ.Component
+	AddPage   bool // Account links to the Passkey page instead of adding a passkey in place.
 }
 
 // DefaultViews returns page bodies without roots, scripts or layouts.
@@ -28,6 +30,7 @@ func DefaultViews() Views {
 		Code:      codeBody,
 		Link:      linkBody,
 		Passkey:   passkeyBody,
+		Invite:    inviteBody,
 		Email:     emailBody,
 		Account:   func(v AccountView) templ.Component { return Account(v, time.UTC) },
 		Continue:  continueBody,
@@ -42,10 +45,12 @@ func (v Views) withDefaults() Views {
 		Code:      or(v.Code, d.Code),
 		Link:      or(v.Link, d.Link),
 		Passkey:   or(v.Passkey, d.Passkey),
+		Invite:    or(v.Invite, d.Invite),
 		Email:     or(v.Email, d.Email),
 		Account:   or(v.Account, d.Account),
 		Continue:  or(v.Continue, d.Continue),
 		Forbidden: or(v.Forbidden, d.Forbidden),
+		AddPage:   v.AddPage,
 	}
 }
 
@@ -103,6 +108,10 @@ type PasskeyView struct {
 	LinkOnly bool // Only a new CLI sign-in link can sign this browser in again; false while Recent.
 }
 
+type InviteView struct {
+	Next string
+}
+
 type PasskeyRow struct {
 	ID      string
 	Name    string
@@ -124,6 +133,7 @@ type AccountView struct {
 	Email      string
 	Mail       bool
 	Next       string
+	Add        string
 	Passkeys   []PasskeyRow // Usable with the current RP ID.
 	Older      []PasskeyRow // Remove-only keys unusable with this RP ID.
 	Sessions   []SessionRow // Browser and app sessions here, current included.

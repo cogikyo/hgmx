@@ -133,11 +133,15 @@
 // # Overriding a page
 //
 // Set Host.Views.Signin to a func(SigninView) templ.Component to replace sign-in.
-// Unset Views fields keep the defaults; start from the body in views.templ.
+// Unset Views fields keep the defaults; start from the body in views.templ or invite.templ.
+// Views.Invite replaces the guest invitation page of a host with [Host.Guests].
 // The default account page shows UTC; to use the site's time zone, have Views.Account return [Account] with that zone.
+// Views.AddPage sets AccountView.Add to the Passkey page's URL even with the default Views.Passkey.
+// When Add is set, a custom Views.Account should link there with hx-boost="false" as [Account] does.
+// Keep the link for older sessions: the page asks for a fresh sign-in, by CLI link if necessary.
 // Keep the model's feature and safety guards, such as Codes and KeepLast.
 // Keep form methods, actions, field names and hidden next values.
-// Keep data-auth-passkey="login" or "register" buttons and their data-next.
+// Keep data-auth-passkey="login", "register" or "invite" buttons and their data-next.
 // Draw a data-auth-pair spot with data-next when SigninView.Pair is set.
 // To draw the pairing QR and code in the page, add data-auth-pair-inline and read the dialog's hooks or auth-pair events.
 // Keep data-auth-link-token and data-auth-problem hooks.

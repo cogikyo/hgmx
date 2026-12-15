@@ -193,7 +193,12 @@ templ Account(v AccountView, zone *time.Location) {
 					</li>
 				}
 			</ul>
-			if v.Recent {
+			if v.Add != "" {
+				<a href={ templ.URL(v.Add) } hx-boost="false" class="auth-primary" data-ui="button" data-variant="primary">Add a passkey</a>
+				if !v.Recent && (len(v.Older) > 0 || len(v.Passkeys) > 0 && !v.KeepLast) {
+					@reauth("to remove passkeys", accountPath, v.LinkOnly)
+				}
+			} else if v.Recent {
 				<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="register" data-next={ v.Next }>Add a passkey</button>
 			} else {
 				@reauth("to add or remove passkeys", accountPath, v.LinkOnly)

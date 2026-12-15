@@ -104,7 +104,7 @@ func (a *Auth) InviteGuest(r *http.Request, record func(tx *gorm.DB, user pg.ID,
 }
 
 func (a *Auth) showInvite(w http.ResponseWriter, r *http.Request, h *host) {
-	a.page(w, r, h, http.StatusOK, "Guest invitation", root("invite", inviteBody(a.guests.Next), a.script))
+	a.page(w, r, h, http.StatusOK, "Guest invitation", root("invite", h.views.Invite(InviteView{Next: a.guests.Next}), a.script))
 }
 
 func (a *Auth) invitation(db *gorm.DB, h *host, raw string) (code, error) {

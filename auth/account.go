@@ -105,6 +105,9 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 		Problem:    problem,
 		Notice:     notice,
 	}
+	if h.views.AddPage {
+		v.Add = addURL(v.Next)
+	}
 	for _, row := range rows {
 		v.Sessions = append(v.Sessions, SessionRow{ID: row.ID.String(), Device: a.device(row), Created: row.Created, Seen: row.Seen, Current: row.ID == s.id})
 	}
