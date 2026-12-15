@@ -5,11 +5,13 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -58,18 +60,50 @@ type file struct {
 
 // New reads fsys once and hashes its paths and contents as one set.
 func New(prefix string, fsys fs.FS) (*Server, error) {
+	return Bundle(prefix, fsys, "", nil)
+}
+
+func Bundle(prefix string, embedded fs.FS, dir string, shared fs.FS) (*Server, error) {
 	files := make(map[string][]byte)
+	if shared != nil {
+		if err := read(files, shared); err != nil {
+			return nil, err
+		}
+	}
+	if dir == "" {
+		if err := read(files, embedded); err != nil {
+			return nil, err
+		}
+		return Map(prefix, files), nil
+	}
+	live := os.DirFS(dir)
+	for name := range files {
+		if _, err := fs.Stat(live, name); err == nil {
+			return nil, fmt.Errorf("static: %s: %w", name, fs.ErrExist)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("static: %w", err)
+		}
+	}
+	s := Map(prefix, files)
+	s.hash, s.live = dev, live
+	return s, nil
+}
+
+func read(files map[string][]byte, fsys fs.FS) error {
 	err := fs.WalkDir(fsys, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return err
+		}
+		if _, ok := files[name]; ok {
+			return fmt.Errorf("%s: %w", name, fs.ErrExist)
 		}
 		files[name], err = fs.ReadFile(fsys, name)
 		return err
 	})
 	if err != nil {
-		return nil, fmt.Errorf("static: %w", err)
+		return fmt.Errorf("static: %w", err)
 	}
-	return Map(prefix, files), nil
+	return nil
 }
 
 // Map hashes files as one set without copying their byte slices.
@@ -152,9 +186,13 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, name, cache strin
 }
 
 func (s *Server) open(name string) (file, bool) {
+	f, ok := s.files[name]
 	if s.live == nil {
-		f, ok := s.files[name]
 		return f, ok
+	}
+	if ok {
+		_, err := fs.Stat(s.live, name)
+		return f, errors.Is(err, fs.ErrNotExist)
 	}
 	data, err := fs.ReadFile(s.live, name)
 	if err != nil {

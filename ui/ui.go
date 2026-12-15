@@ -7,7 +7,7 @@
 package ui
 
 import (
-	_ "embed"
+	"embed"
 	"fmt"
 	"html/template"
 	"maps"
@@ -17,6 +17,9 @@ import (
 
 //go:embed ui.css
 var sheet []byte
+
+//go:embed scripts/wave.js
+var Wave embed.FS
 
 // Roles is roles.css, the Tailwind theme that names the role properties profile.css sets as utilities,
 // such as rounded-control and duration-beat-min. It holds no values; hgmx gen writes it into each site.
