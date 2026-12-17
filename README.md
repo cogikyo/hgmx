@@ -1,7 +1,7 @@
 # hgmx
 
-hgmx is my shared Go toolkit for server-rendered sites using templ, htmx and Tailwind.
-Each site imports only what it uses.
+hgmx is my Go hypermedia framework: sites render full HTML pages on the server with templ and enhance them with htmx.
+Each site imports only what it uses; shared UI needs no Tailwind, though the starter site uses it.
 [CONVENTIONS.md](CONVENTIONS.md) holds the site-building rules; godoc holds the API details.
 
 ## Start a Site
@@ -28,31 +28,18 @@ The [site layout](CONVENTIONS.md#layout) keeps the root free of Go packages and 
 The scaffold serves Home, About and a full-page 404 without Postgres, using system-ui and OFL-licensed Iosevka fonts.
 Set `PGHOST`, `PGDATABASE` and `PGUSER` for the database and `OTEL_*` for telemetry.
 Serving never migrates; register `migrate.Run` with `cli.Dispatch` as described in [Migrations](CONVENTIONS.md#migrations).
-In production, only kiln's migrate phase runs `migrate up`; read [the deploy contract](CONVENTIONS.md#deploy-contract) before switching.
-A site switches to `Run` once that phase is live, and a site with its own models also needs this hgmx version or later; see [the switch rule](CONVENTIONS.md#gorm-no-automigrate).
+In production, only the deployment's migrate phase runs `migrate up`; read [the deploy contract](CONVENTIONS.md#deploy-contract).
+A site still on the deprecated step path switches only when [the switch prerequisites](CONVENTIONS.md#gorm-no-automigrate) hold.
 
 ## Site Commands
 
-Run these from the site's module root; there is no justfile.
-
-| Command                             | Task                                                                |
-| ----------------------------------- | ------------------------------------------------------------------- |
-| `go tool hgmx gen`                  | Generate templ Go, minified CSS and app contract code               |
-| `go tool hgmx dev [-- site flags…]` | Watch templ and CSS; restart the site with disk-backed static files |
-| `go tool hgmx fmt`                  | Format Go and templ                                                 |
-| `go tool hgmx migrate …`            | Run `go run ./cmd/server migrate …`                                 |
-| `go tool hgmx update`               | Move hgmx to the site's ring target, then sync skills               |
-| `go tool hgmx credentials`          | Build the site and write `credentials.json`                         |
-| `go tool hgmx credentials check …`  | Test SMTP and Google client authentication                          |
-| `go tool hgmx check`                | Check generated files, rules, credentials, format, vet, build, test |
+Run every command from the site's module root through `go tool hgmx`; there is no justfile.
+`go tool hgmx help` lists the commands, and [Layout: No Justfile](CONVENTIONS.md#layout-no-justfile) says what `check` skips.
 
 `update` targets hgmx master, or hgmx's newest tag when `go.mod` declares `//hgmx:ring public`; see [hgmx: Ring](CONVENTIONS.md#hgmx-ring).
 `check` compares generated output to the tree without writing.
-Commit `credentials.json` even for zero-secret sites; the credentials stage compares it byte-for-byte.
-See [credential wiring and live checks](CONVENTIONS.md#hgmx-credentials); ordinary `check` skips live provider checks.
-
-Database tests use `pgtest.Open(t)`; put `initdb` and `pg_ctl` on PATH.
-Missing executables or a socket bind failure skip the test unless `HGMX_PGTEST=require`; other startup failures fail.
+Commit `credentials.json` even for zero-secret sites; see [credential wiring and live checks](CONVENTIONS.md#hgmx-credentials).
+Database tests need `initdb` and `pg_ctl` on PATH; see [Tests](CONVENTIONS.md#tests).
 
 ## Agent Skills
 
