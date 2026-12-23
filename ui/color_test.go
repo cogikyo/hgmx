@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,6 +22,8 @@ func TestColor(t *testing.T) {
 		return palette.OklchToString(&v.Oklch)
 	}
 	motifs := palette.DefaultMappings()
+	want := maps.Clone(roles)
+	maps.Copy(want, recipes["lab"].colors)
 
 	cases := []struct {
 		name string
@@ -29,22 +32,22 @@ func TestColor(t *testing.T) {
 		want string
 		err  string
 	}{
-		{name: "motif shade", c: Color{Seed: seed}, ui: "primary-401", want: shade(motifs[palette.Primary].Beta, 400)},
-		{name: "motif override", c: Color{Seed: seed, Motifs: map[palette.Motif]Hues{palette.Primary: {Alpha: palette.Purple, Beta: palette.Violet}}},
-			ui: "primary-401", want: shade(palette.Violet, 400)},
-		{name: "alias", c: Color{Seed: seed}, ui: "text-strong", want: shade(palette.Surface, 50)},
-		{name: "alias to motif", c: Color{Seed: seed}, ui: "focus", want: shade(motifs[palette.Primary].Alpha, 400)},
+		{name: "motif shade", c: Color{Seed: seed}, ui: "accent-hover", want: shade(palette.Rose, 400)},
+		{name: "motif override", c: Color{Seed: seed, Motifs: map[palette.Motif]Hues{palette.Link: {Alpha: palette.Purple, Beta: palette.Violet}}},
+			ui: "link-hover", want: shade(palette.Violet, 400)},
+		{name: "alias", c: Color{Seed: seed}, ui: "text", want: shade(palette.Surface, 50)},
+		{name: "alias to motif", c: Color{Seed: seed}, ui: "focus", want: shade(palette.Pink, 400)},
 		{name: "ground default", c: Color{Seed: seed}, ui: "ground-wash", want: shade(palette.Sapphire, 900)},
 		{name: "Names over alias", c: Color{Seed: seed, Names: map[string]string{"focus": "link-401"}},
 			ui: "focus", want: shade(motifs[palette.Link].Beta, 400)},
-		{name: "Names to palette shade", c: Color{Seed: seed, Names: map[string]string{"text-strong": "rose-300"}},
-			ui: "text-strong", want: shade(palette.Rose, 300)},
+		{name: "Names to palette shade", c: Color{Seed: seed, Names: map[string]string{"text": "rose-300"}},
+			ui: "text", want: shade(palette.Rose, 300)},
 		{name: "Exact over alias", c: Color{Seed: seed, Exact: map[string]string{"focus": "#123456"}}, ui: "focus", want: "#123456"},
 		{name: "Exact over Names", c: Color{Seed: seed, Names: map[string]string{"focus": "primary-401"}, Exact: map[string]string{"focus": "red"}},
 			ui: "focus", want: "red"},
 
-		{name: "unknown motif", c: Color{Seed: seed, Motifs: map[palette.Motif]Hues{"primry": {Alpha: palette.Blue, Beta: palette.Cobalt}}},
-			err: `color.motifs: "primry" is not a palette motif`},
+		{name: "unknown motif", c: Color{Seed: seed, Motifs: map[palette.Motif]Hues{"lnk": {Alpha: palette.Blue, Beta: palette.Cobalt}}},
+			err: `color.motifs: "lnk" is not a palette motif`},
 		{name: "motif without Beta", c: Color{Seed: seed, Motifs: map[palette.Motif]Hues{palette.Delete: {Alpha: palette.Orange}}},
 			err: `color.motifs["delete"]: "" is not a palette color`},
 		{name: "bad Seed", c: Color{Seed: "not-a-hex"}, err: "color.seed"},
@@ -57,7 +60,7 @@ func TestColor(t *testing.T) {
 		{name: "no Seed", c: Color{Exact: map[string]string{"focus": "red"}}, err: "needs color.seed or a color.exact value"},
 	}
 	for _, c := range cases {
-		got, err := c.c.resolve(recipes["lab"].colors)
+		got, err := c.c.resolve(Hues{Alpha: palette.Pink, Beta: palette.Rose}, want)
 		if c.err != "" {
 			if err == nil || !strings.Contains(err.Error(), c.err) {
 				t.Errorf("%s: err %v; want %q", c.name, err, c.err)

@@ -1,0 +1,22 @@
+{
+  "feels": [
+    { "name": "calm", "min": 260, "max": 900, "cascade": 450, "stagger": 35, "nav": 120, "press": [0.98, 0.98], "ease": [0.333, 0, 0.667, 1] },
+    { "name": "crisp", "min": 150, "max": 420, "cascade": 300, "stagger": 0, "nav": 120, "press": [0.98, 0.98], "ease": [0, 0, 0.15, 1] },
+    { "name": "springy", "min": 160, "max": 900, "cascade": 400, "stagger": 22, "nav": 120, "press": [0.92, 0.92], "ease": [0, 0, 0.15, 1], "spring": { "decay": 6, "power": 1, "wave": 13 } },
+    { "name": "liquid", "min": 200, "max": 1300, "cascade": 500, "stagger": 65, "nav": 120, "press": [1.04, 0.92], "ease": [0.3, 0, 0.1, 1], "spring": { "decay": 9, "power": 2, "wave": 5 } }
+  ],
+  "accents": [
+    { "name": "blue", "alpha": "blue", "beta": "cobalt" },
+    { "name": "lavender", "alpha": "lavender", "beta": "violet" },
+    { "name": "pink", "alpha": "pink", "beta": "rose" },
+    { "name": "coral", "alpha": "coral", "beta": "pumpkin" },
+    { "name": "honey", "alpha": "honey", "beta": "lemon" },
+    { "name": "jade", "alpha": "jade", "beta": "leaf" }
+  ],
+  "corners": [
+    { "name": "square", "control": 0, "surface": 0 },
+    { "name": "eased", "control": 0.375, "surface": 0.75 },
+    { "name": "rounded", "control": 0.75, "surface": 1.5 },
+    { "name": "round", "control": 1.5, "surface": 2 }
+  ]
+}

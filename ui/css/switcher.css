@@ -21,11 +21,11 @@
     padding: 0.375rem;
     overflow: auto;
     overscroll-behavior: contain;
-    border: 1px solid color-mix(in oklch, var(--ui-line) 20%, transparent);
-    border-radius: calc(var(--radius-control) + 0.375rem);
-    background: color-mix(in oklch, var(--ui-base-300) 60%, var(--ui-inset));
-    color: var(--ui-text-strong);
-    font: 500 0.9375rem/1.4 var(--font-display, system-ui);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--radius-menu);
+    background: var(--ui-surface);
+    color: var(--ui-text);
+    font: 500 0.9375rem/1.4 var(--font-display);
 
     &:popover-open {
       display: block;
@@ -44,7 +44,7 @@
 
       &:hover,
       &:active {
-        background: color-mix(in oklch, var(--ui-line) 10%, transparent);
+        background: var(--ui-hover);
       }
 
       &:focus-visible {

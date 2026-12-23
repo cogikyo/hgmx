@@ -28,14 +28,16 @@ const (
 
 var strict = json.RejectUnknownMembers(true)
 
-// Profile is an app's look: its colours, corner radii, motion and page ground.
+// Profile is an app's look: a stop on each theme setting, its colours and its page ground.
+// Feel, Accent and Corners each name a stop from [Settings].
 // Its JSON form is the format of ui/house.json, an app's views/profile.json, and a complete profile.
 type Profile struct {
-	Schema int    `json:"schema"`
-	Color  Color  `json:"color"`
-	Radius Radius `json:"radius"`
-	Motion Motion `json:"motion"`
-	Ground Ground `json:"ground"`
+	Schema  int    `json:"schema"`
+	Feel    string `json:"feel"`
+	Accent  string `json:"accent"`
+	Corners string `json:"corners"`
+	Color   Color  `json:"color"`
+	Ground  Ground `json:"ground"`
 }
 
 // House returns the house profile embedded from ui/house.json.
@@ -153,35 +155,53 @@ func complete(have map[jsontext.Pointer]bool, under jsontext.Pointer, name strin
 	return nil
 }
 
-// css renders profile.css: the colour block, the role block, then the ground recipe.
+// css renders profile.css: the profile's own values on :root, a block per stop of each setting, then the ground recipe.
 // It holds every value check; [Read], [Profile.Layer] and [New] each call it.
 func (p Profile) css() ([]byte, error) {
 	if p.Schema != schema {
 		return nil, fmt.Errorf("ui: profile: schema %d, want %d", p.Schema, schema)
 	}
-	if err := cmp.Or(p.Radius.check(), p.Motion.check()); err != nil {
+	feel, err := find("feel", theme.Feels, p.Feel)
+	if err != nil {
+		return nil, err
+	}
+	accent, err := find("accent", theme.Accents, p.Accent)
+	if err != nil {
+		return nil, err
+	}
+	corners, err := find("corners", theme.Corners, p.Corners)
+	if err != nil {
 		return nil, err
 	}
 	ground, err := p.Ground.css()
 	if err != nil {
 		return nil, err
 	}
-	colors, err := p.Color.resolve(p.Ground.colors())
+	want := maps.Clone(roles)
+	maps.Copy(want, p.Ground.colors())
+	colors, err := p.Color.resolve(accent.Hues, want)
 	if err != nil {
 		return nil, err
 	}
+
 	var b bytes.Buffer
 	b.WriteString(":root {\n")
-	for _, name := range sheetNames {
+	for _, name := range slices.Sorted(maps.Keys(roles)) {
 		fmt.Fprintf(&b, "  --ui-%s: %s;\n", name, colors[name])
 	}
 	b.WriteString("}\n:root {\n")
-	p.Radius.css(&b)
-	p.Motion.css(&b)
+	for _, name := range slices.Sorted(maps.Keys(was)) {
+		fmt.Fprintf(&b, "  --ui-%s: var(--ui-%s);\n", name, was[name])
+	}
+	corners.css(&b)
+	feel.css(&b)
 	for _, name := range slices.Sorted(maps.Keys(p.Ground.colors())) {
 		fmt.Fprintf(&b, "  --%s: %s;\n", name, colors[name])
 	}
 	b.WriteString("}\n")
+	if err := p.stops(&b); err != nil {
+		return nil, err
+	}
 	b.Write(ground)
 	return b.Bytes(), nil
 }

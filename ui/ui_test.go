@@ -65,20 +65,26 @@ func served(t *testing.T, p Profile) string {
 func TestRoles(t *testing.T) {
 	set := map[string]bool{}
 	declared := regexp.MustCompile(`(--[a-z0-9-]+):`)
-	for _, m := range declared.FindAllStringSubmatch(served(t, House()), -1) {
-		set[m[1]] = true
+	for _, css := range []string{served(t, House()), string(sheet)} {
+		for _, m := range declared.FindAllStringSubmatch(css, -1) {
+			set[m[1]] = true
+		}
+	}
+	for name := range was {
+		delete(set, "--ui-"+name)
 	}
 	_, reference, _ := strings.Cut(Roles, "@theme reference {")
 	reference, _, _ = strings.Cut(reference, "}")
 	read := regexp.MustCompile(`var\((--[a-z0-9-]+)`)
+	comment := regexp.MustCompile(`(?s)/\*.*?\*/`)
 	for _, src := range []struct{ name, css string }{
 		{"ui.css", string(comment.ReplaceAll(sheet, nil))},
 		{"recipe " + House().Ground.Recipe, string(recipes[House().Ground.Recipe].css)},
 		{"roles.css", Roles},
 	} {
 		for _, m := range read.FindAllStringSubmatch(src.css, -1) {
-			if !set[m[1]] && !strings.HasPrefix(m[1], "--ui-") && !strings.HasPrefix(m[1], "--font-") {
-				t.Errorf("%s reads %s, which the house profile.css does not set", src.name, m[1])
+			if !set[m[1]] {
+				t.Errorf("%s reads %s, which is not a role", src.name, m[1])
 			}
 		}
 	}
@@ -91,9 +97,9 @@ func TestRoles(t *testing.T) {
 
 func TestHandler(t *testing.T) {
 	bad := fixture
-	bad.Radius.Control = -1
+	bad.Corners = "wavy"
 	if _, err := New(bad); err == nil {
-		t.Error("New accepted radius.control -1")
+		t.Error("New accepted unknown corners")
 	}
 	none := fixture
 	none.Ground = Ground{Recipe: "none"}
