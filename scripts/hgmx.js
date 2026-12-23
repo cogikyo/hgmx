@@ -68,16 +68,17 @@
     if (type === "change" && !target?.matches?.("select,input[type=checkbox],input[type=radio]")) return;
     let form = searchForm(target);
     if (!form) return;
-    edits.set(form, lastEdit = ++seq);
-    if (!typedInput(form)) return;
-    let last = asks.get(form);
-    if (type === "compositionstart" && last?.pending && !last.sent) {
-      clearTimeout(last.timer);
-      last.pending = false;
+    let input = typedInput(form), last = asks.get(form), data = serialize(form);
+    if (type === "compositionstart") {
+      if (last?.pending && !last.sent) {
+        clearTimeout(last.timer);
+        last.pending = false;
+      }
+      return;
     }
-    if (type === "compositionstart" || event.isComposing) return;
-    let data = serialize(form);
     if (last?.pending && last.data === data) return;
+    edits.set(form, lastEdit = ++seq);
+    if (!input || event.isComposing) return;
     if (last?.shown === data) {
       finish(last);
       last.seq = 0;
@@ -86,7 +87,11 @@
     let search = ask(form, data);
     if (latest && !latest.done && restore(latest.request) && clashes(latest, form)) return finish(search, "interrupted");
     search.timer = setTimeout(() => {
-      htmx.trigger(typedInput(form), "ui-search", { search });
+      if (!input.isConnected) {
+        search.shown = undefined;
+        return finish(search);
+      }
+      htmx.trigger(input, "ui-search", { search });
       if (!search.sent) finish(search, "failed");
     }, 200);
   };
