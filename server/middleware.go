@@ -2,6 +2,7 @@ package server
 
 import (
 	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -47,10 +48,14 @@ func (w *response) Unwrap() http.ResponseWriter {
 	return w.ResponseWriter
 }
 
+const statusClientGone = 499
+
 // recovery logs panics and serves fallback if no response has been written.
 // It first restores headers to their state on entry.
 // After a write or flush it aborts with http.ErrAbortHandler instead.
 // An existing http.ErrAbortHandler panic passes through without logging.
+// A context.Canceled panic after the client left is not logged, and answers 499 if nothing was written.
+// It does not abort, because telemetry records an abort as a 500 error.
 func recovery(log *slog.Logger, fallback, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header().Clone()
@@ -62,6 +67,12 @@ func recovery(log *slog.Logger, fallback, h http.Handler) http.Handler {
 			}
 			if v == http.ErrAbortHandler {
 				panic(v)
+			}
+			if err, ok := v.(error); ok && errors.Is(err, context.Canceled) && r.Context().Err() == context.Canceled {
+				if !rw.committed {
+					w.WriteHeader(statusClientGone)
+				}
+				return
 			}
 			log.ErrorContext(r.Context(), "panic", "method", r.Method, "path", r.URL.Path, "err", v, "stack", string(debug.Stack()))
 			if rw.committed {

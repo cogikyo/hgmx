@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -272,6 +273,34 @@ func TestRecoveryFlush(t *testing.T) {
 		if !errors.Is(got, tc.want) {
 			t.Errorf("Flush = %v, want %v", got, tc.want)
 		}
+	}
+}
+
+func TestRecoveryCanceled(t *testing.T) {
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+		want int
+		log  string
+	}{
+		{"departed", gone, statusClientGone, "level=INFO msg=request"},
+		{"live", t.Context(), http.StatusInternalServerError, "level=ERROR msg=panic"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			mux := http.NewServeMux()
+			mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+				panic(fmt.Errorf("read: %w", context.Canceled))
+			})
+			rec := httptest.NewRecorder()
+			Site{Telemetry: telemetry.Disabled(slog.NewTextHandler(&log, nil))}.Handler(mux).
+				ServeHTTP(rec, httptest.NewRequest("GET", "/", nil).WithContext(tc.ctx))
+			if first, _, _ := strings.Cut(log.String(), "\n"); rec.Code != tc.want || !strings.Contains(first, tc.log) {
+				t.Errorf("status %d, log %q; want %d and %s", rec.Code, log.String(), tc.want, tc.log)
+			}
+		})
 	}
 }
 
