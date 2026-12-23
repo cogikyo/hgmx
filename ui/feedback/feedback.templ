@@ -1,0 +1,99 @@
+package feedback
+
+templ Banner(attrs templ.Attributes) {
+	<div data-ui="banner" { attrs... }>
+		{ children... }
+	</div>
+}
+
+templ Actions(attrs templ.Attributes) {
+	<div data-feedback-actions { attrs... }>
+		{ children... }
+	</div>
+}
+
+templ Dialog(p DialogProps) {
+	<dialog data-ui="dialog" { dialogAttrs(p)... }>
+		<div data-feedback-panel>
+			<header data-feedback-head>
+				<div data-feedback-heading>
+					if p.Title != "" {
+						<h2 { idAttr(p.ID, "-title")... } data-feedback-title>{ p.Title }</h2>
+					}
+					if p.Description != "" {
+						<p { idAttr(p.ID, "-desc")... } data-ui="note">{ p.Description }</p>
+					}
+				</div>
+				<form method="dialog" hx-boost="false" data-feedback-close-form>
+					<button type="submit" value="close" data-feedback-close aria-label={ closeLabel(p.CloseLabel) }>
+						@closeMark()
+					</button>
+				</form>
+			</header>
+			<div data-feedback-body>
+				{ children... }
+			</div>
+		</div>
+	</dialog>
+}
+
+templ Popover(p PopoverProps) {
+	<div popover="auto" data-ui="popover" { popoverAttrs(p)... }>
+		if p.Title != "" || p.CloseLabel != "" {
+			<header data-feedback-head>
+				if p.Title != "" {
+					<p { idAttr(p.ID, "-title")... } data-feedback-title>{ p.Title }</p>
+				}
+				<button
+					type="button"
+					popovertarget={ p.ID }
+					popovertargetaction="hide"
+					data-feedback-close
+					aria-label={ closeLabel(p.CloseLabel) }
+				>
+					@closeMark()
+				</button>
+			</header>
+		}
+		<div data-feedback-body>
+			{ children... }
+		</div>
+	</div>
+}
+
+templ Progress(p ProgressProps) {
+	{{ state, val, maxVal, detail := progressState(p) }}
+	<div data-ui="progress" data-state={ state } { p.Attrs... }>
+		if p.Label != "" || detail != "" {
+			<div data-feedback-progress-head>
+				if p.Label != "" {
+					if p.ID != "" {
+						<label for={ p.ID } data-feedback-progress-label>{ p.Label }</label>
+					} else {
+						<span data-feedback-progress-label>{ p.Label }</span>
+					}
+				}
+				if detail != "" {
+					<span data-feedback-progress-value>{ detail }</span>
+				}
+			</div>
+		}
+		<progress data-feedback-bar { progressBarAttrs(p, state != "indeterminate", val, maxVal, detail)... }>{ detail }</progress>
+	</div>
+}
+
+templ closeMark() {
+	<svg
+		viewBox="0 0 16 16"
+		width="16"
+		height="16"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="1.75"
+		stroke-linecap="round"
+		aria-hidden="true"
+		focusable="false"
+	>
+		<path d="M4 4l8 8M12 4l-8 8"></path>
+	</svg>
+}
