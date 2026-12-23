@@ -2,6 +2,7 @@
 // The profile is [House] with the app's layer applied by [Profile.Layer], or a complete profile from [Read].
 //
 // ui.css declares the cascade layer order and puts every rule in layer ui.
+// It is ui/ui.css, which holds what every part shares, then each family's own file from ui/css in name order.
 // It reads colours from the --ui-* properties and corners and motion from the role properties, all set by profile.css.
 // Link both through [Handler.Head] before the site's Tailwind stylesheet.
 package ui
@@ -10,13 +11,34 @@ import (
 	"embed"
 	"fmt"
 	"html/template"
+	"io/fs"
 	"maps"
+	"slices"
 
 	"github.com/cogikyo/hgmx/static"
 )
 
 //go:embed ui.css
-var sheet []byte
+var base []byte
+
+//go:embed css/*.css
+var families embed.FS
+
+var sheet = func() []byte {
+	out := slices.Clone(base)
+	files, err := fs.Glob(families, "css/*.css")
+	if err != nil {
+		panic(err)
+	}
+	for _, name := range files {
+		css, err := families.ReadFile(name)
+		if err != nil {
+			panic(err)
+		}
+		out = append(append(out, '\n'), css...)
+	}
+	return out
+}()
 
 //go:embed scripts/wave.js
 var Wave embed.FS
