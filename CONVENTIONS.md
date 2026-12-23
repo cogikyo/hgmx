@@ -188,6 +188,8 @@ A boosted request or a history restore reloads its own address, and any other ht
 
 **`scripts.Navigation`** loads htmx and hx-preload with [scripts/hgmx.js](scripts/hgmx.js).
 In htmx 4.0.0 it drops a response whose source left the page or whose request was aborted, and a navigation response a newer navigation replaced.
+An htmx GET that is neither boosted nor a history restore swaps nothing on a 5xx, so the content and the URL stay and polling continues.
+Showing that the content is stale is the app's job: `htmx:after:request` reports a failed response, and `htmx:error` a dropped connection.
 After a navigation swap, if focus is outside `main`, it focuses the first `h1` in `main`, or `main` itself.
 That includes a boosted 422 whose swap replaced the focused control, so a page with scoped errors moves focus to them itself.
 `hx-sync` on the body cannot do this job: `body:replace` loses track from the third request, and widgets sharing the body queue abort each other.
@@ -224,7 +226,8 @@ The check rejects literal boost values, including string expressions, except `"f
 
 ### Interaction and Loading
 
-New interactive work must behave this way; `scripts.Navigation` does not provide it.
+New interactive work must behave this way.
+`scripts.Navigation` only keeps the content and URL when an htmx GET, neither boosted nor a history restore, gets a 5xx; the rest is the app's work.
 A full page may still update one scoped region.
 
 - **Block duplicate submission and show local busy state promptly.**

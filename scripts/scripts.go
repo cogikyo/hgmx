@@ -45,6 +45,7 @@ const (
 	// Late responses from removed elements or aborted requests are dropped.
 	// A newer boosted navigation or history restore drops older navigation responses.
 	// Other requests are unaffected by newer navigations.
+	// A 5xx to a GET that is neither boosted nor a history restore swaps nothing and keeps the URL.
 	// History restores re-send the element's hx-config headers.
 	// After either swap, focus moves to main's h1 or main unless already inside main.
 	// Do not add hx-sync to body when loading Navigation.
