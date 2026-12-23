@@ -195,7 +195,15 @@
   });
 
   htmx.registerExtension("navigation", {
-    init: (internal) => (api = internal),
+    init: (internal) => {
+      api = internal;
+      for (const type of ["mousedown", "touchstart"]) {
+        document.addEventListener(type, ({ target }) => {
+          let state = target.closest?.("form a")?._htmx;
+          if (state) state.preload ??= {};
+        }, { capture: true, passive: true });
+      }
+    },
     htmx_config_request: (elt, { ctx }) => {
       let { headers } = ctx.request;
       if (headers["HX-History-Restore-Request"]) {

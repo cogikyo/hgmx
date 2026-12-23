@@ -231,6 +231,7 @@ The check rejects literal boost values, including string expressions, except `"f
 
 - **`scripts.Navigation` preloads boosted anchors** on mousedown and touchstart and reuses the response for 5 s.
   - Don't add Speculation Rules to those links: they fetch twice.
+  - Links inside a form don't preload, since hx-preload would send the form's values in the address.
 - **A site without htmx** adds no prefetch while it has only a page or two.
   - A larger one sends a `Speculation-Rules` response header, since inline rules would need a CSP change.
   - It also uses `@view-transition { navigation: auto; }`, turned off under reduced motion.
