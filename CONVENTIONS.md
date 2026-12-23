@@ -180,6 +180,7 @@ The scaffold's `library/views/layout.templ` shows the `<body>` attributes and th
 
 **Version reloads pair `server.VersionConfig` on `<body>` with `server.PageVersion` on browser pages.**
 A GET or HEAD whose `HGMX-Version` header differs gets 204 and `HX-Redirect`; requests without the header pass through.
+A boosted request or a history restore reloads its own address, and any other htmx request reloads the page the tab is on.
 
 - **With `Site.Gate` set**, `Site.Handler` wraps the gate in `PageVersion`, which covers every gated route, `/auth/*` included.
 - **An ungated browser-only site** wraps the root handler from `Site.Handler` in `PageVersion`, which also covers `a.Mount`'s pages.

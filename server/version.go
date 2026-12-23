@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -17,6 +18,8 @@ func VersionConfig(version string) string {
 
 // PageVersion pairs with [VersionConfig] to reload pages from older builds.
 // A GET or HEAD with a different HGMX-Version gets 204 and HX-Redirect.
+// A boosted request or a history restore reloads its own address.
+// Any other htmx request reloads the page in HX-Current-URL, or its own address if that is unusable.
 // Requests without the header and all other methods pass through.
 func PageVersion(version string, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -27,6 +30,12 @@ func PageVersion(version string, h http.Handler) http.Handler {
 			return
 		}
 		target := r.URL.RequestURI()
+		if r.Header.Get("HX-Request") == "true" && r.Header.Get("HX-Boosted") != "true" {
+			u, err := url.Parse(r.Header.Get("HX-Current-URL"))
+			if err == nil && strings.HasPrefix(u.Path, "/") && !strings.HasPrefix(u.RequestURI(), "//") {
+				target = u.RequestURI()
+			}
+		}
 		if strings.HasPrefix(target, "//") {
 			target = "/"
 		}

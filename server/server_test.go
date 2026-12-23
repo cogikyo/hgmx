@@ -280,24 +280,31 @@ func TestPageVersion(t *testing.T) {
 		w.WriteHeader(http.StatusTeapot)
 	}))
 	for _, tc := range []struct {
-		method, header string
-		redirect       bool
+		method, target, header, page, redirect string
 	}{
-		{"GET", "v1", true},
-		{"HEAD", "v1", true},
-		{"GET", "v2", false},
-		{"GET", "", false},
-		{"POST", "v1", false},
+		{"GET", "/docs?q=a", "v1", "", "/docs?q=a"},
+		{"HEAD", "/docs?q=a", "v1", "", "/docs?q=a"},
+		{"GET", "/docs?q=a", "v2", "", ""},
+		{"GET", "/docs?q=a", "", "", ""},
+		{"POST", "/docs?q=a", "v1", "", ""},
+		{"GET", "/miller/audio", "v1", "https://dash.example/miller?room=a#top", "/miller?room=a"},
 	} {
-		req := httptest.NewRequest(tc.method, "/docs?q=a", nil)
+		req := httptest.NewRequest(tc.method, tc.target, nil)
 		if tc.header != "" {
 			req.Header.Set(versionHeader, tc.header)
 		}
+		if tc.page != "" {
+			req.Header.Set("HX-Request", "true")
+			req.Header.Set("HX-Current-URL", tc.page)
+		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
-		redirected := rec.Header().Get("HX-Redirect") == "/docs?q=a" && rec.Code == http.StatusNoContent
-		if redirected != tc.redirect || !redirected && rec.Code != http.StatusTeapot {
-			t.Errorf("%s with version %q: status %d, HX-Redirect %q", tc.method, tc.header, rec.Code, rec.Header().Get("HX-Redirect"))
+		status := http.StatusTeapot
+		if tc.redirect != "" {
+			status = http.StatusNoContent
+		}
+		if rec.Code != status || rec.Header().Get("HX-Redirect") != tc.redirect {
+			t.Errorf("%s %s with version %q: status %d, HX-Redirect %q", tc.method, tc.target, tc.header, rec.Code, rec.Header().Get("HX-Redirect"))
 		}
 	}
 }
