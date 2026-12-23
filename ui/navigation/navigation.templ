@@ -1,0 +1,131 @@
+package navigation
+
+type Link struct {
+	Name   string
+	Href   string
+	Icon   templ.Component
+	Detail string
+}
+
+templ Bar(label string, links []Link, current string) {
+	if len(links) != 0 {
+		<nav data-ui="navigation" aria-label={ label }>
+			<div>
+				for _, link := range links {
+					@destination(link, current)
+				}
+			</div>
+			<div id="mobile-bookmarks">
+				if len(links) <= 4 {
+					for _, link := range links {
+						@destination(link, current)
+					}
+				} else {
+					for _, link := range links[:3] {
+						@destination(link, current)
+					}
+					<button type="button" id="mobile-menu-trigger" popovertarget="mobile-menu-expanded">
+						<svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+							<circle cx="5" cy="12" r="1.75"></circle>
+							<circle cx="12" cy="12" r="1.75"></circle>
+							<circle cx="19" cy="12" r="1.75"></circle>
+						</svg>
+						More
+					</button>
+					<div id="mobile-menu-expanded" popover="auto">
+						for _, link := range links[3:] {
+							@destination(link, current)
+						}
+					</div>
+				}
+			</div>
+		</nav>
+	}
+}
+
+templ destination(link Link, current string) {
+	<a
+		href={ link.Href }
+		if current != "" && current == link.Href {
+			aria-current="page"
+		}
+	>
+		if link.Icon != nil {
+			@link.Icon
+		}
+		{ link.Name }
+	</a>
+}
+
+type Group struct {
+	Name  string
+	Links []Link
+}
+
+type Commands struct {
+	Action  string
+	Label   string
+	Query   string
+	Pages   []Link
+	Records Group
+}
+
+templ (c Commands) Search() {
+	<details data-ui="commands" open>
+		<summary aria-keyshortcuts="Control+k Meta+k">
+			{ c.Label }
+			<kbd>Ctrl / ⌘ K</kbd>
+		</summary>
+		<form role="search" data-ui-search action={ c.Action } method="get">
+			<input
+				type="search"
+				name="q"
+				aria-label={ c.Label }
+				aria-controls="hgmx-command-results"
+				autocomplete="off"
+				autocapitalize="off"
+				spellcheck="false"
+				value={ c.Query }
+				hx-get={ templ.URL(c.Action) }
+				hx-trigger="input changed delay:200ms"
+				hx-target="#hgmx-command-results"
+				hx-select="#hgmx-command-items"
+				hx-select-oob=""
+				hx-swap="innerHTML"
+				hx-sync="queue last"
+				hx-replace-url="true"
+			/>
+			<button type="submit">Search</button>
+		</form>
+		<div role="status"></div>
+		<div id="hgmx-command-results" aria-live="polite">
+			<div id="hgmx-command-items">
+				if len(c.Pages)+len(c.Records.Links) == 0 {
+					<p>No matches. Try another search.</p>
+				} else {
+					@results(Group{Name: "Pages", Links: c.Pages})
+					@results(c.Records)
+				}
+			</div>
+		</div>
+	</details>
+}
+
+templ results(group Group) {
+	if len(group.Links) != 0 {
+		<section>
+			<h2>{ group.Name }</h2>
+			for _, link := range group.Links {
+				<a href={ link.Href }>
+					if link.Icon != nil {
+						@link.Icon
+					}
+					<span>{ link.Name }</span>
+					if link.Detail != "" {
+						<small>{ link.Detail }</small>
+					}
+				</a>
+			}
+		</section>
+	}
+}
