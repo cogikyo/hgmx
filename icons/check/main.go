@@ -29,7 +29,7 @@ func main() {
 	addr := flag.String("addr", "127.0.0.1:18493", "listen address")
 	flag.Parse()
 
-	js := scripts.New(scripts.HTMX, scripts.Hyperscript, scripts.Motion)
+	js := scripts.New(scripts.Navigation, scripts.Hyperscript, scripts.Motion)
 	ic := glyph.New(icons.Set)
 	head := js.Head() + "\n" + ic.Head()
 

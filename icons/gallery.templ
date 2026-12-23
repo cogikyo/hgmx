@@ -2,17 +2,18 @@ package icons
 
 import "github.com/cogikyo/hgmx/icons/glyph"
 
-// Gallery renders a searchable icon list, with htmx updates when available.
+// Gallery renders a searchable icon list that updates as you type under scripts.Navigation.
 // Path must be a trusted search-page URL whose handler passes query q here.
 templ Gallery(path, q string) {
-	<form action={ templ.SafeURL(path) } role="search">
+	<form action={ templ.SafeURL(path) } role="search" data-ui-search>
 		<input
 			type="search"
 			name="q"
 			value={ q }
 			aria-label="Search icons"
 			hx-get={ path }
-			hx-trigger="input changed delay:200ms"
+			hx-trigger="ui-search"
+			hx-include="closest form"
 			hx-select="#icons"
 			hx-target="#results"
 			hx-swap="innerHTML"
@@ -20,6 +21,8 @@ templ Gallery(path, q string) {
 			hx-select-oob=""
 			hx-replace-url="true"
 		/>
+		<button type="submit">Search</button>
+		<p role="status"></p>
 	</form>
 	<section id="results">
 		<div id="icons">
