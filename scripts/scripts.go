@@ -48,8 +48,11 @@ const (
 	// History restores re-send the element's hx-config headers.
 	// After either swap, focus moves to main's h1 or main unless already inside main.
 	//
-	// A form with data-ui-search and an input with hx-get searches as the user types, and its newest edit or submit wins.
-	// The form's data-state is busy, failed or interrupted, and unset once the results match the input.
+	// A form with data-ui-search and an input with hx-get searches as the user types.
+	// The script waits 200 ms after an edit, then fires ui-search on the input, so use hx-trigger="ui-search".
+	// Give the input hx-include="closest form", and both the form and the input hx-sync="queue last".
+	// The newest edit, submit or navigation wins.
+	// The form's data-state is busy, failed or interrupted, and unset once the results match the form.
 	// The form must contain a role="status" element, which gets the message for each state.
 	//
 	// Do not add hx-sync to body when loading Navigation.

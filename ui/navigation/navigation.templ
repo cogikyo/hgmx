@@ -76,7 +76,7 @@ templ (c Commands) Search() {
 			{ c.Label }
 			<kbd>Ctrl / ⌘ K</kbd>
 		</summary>
-		<form role="search" data-ui-search action={ c.Action } method="get">
+		<form role="search" data-ui-search action={ c.Action } method="get" hx-sync="queue last">
 			<input
 				type="search"
 				name="q"
@@ -87,7 +87,8 @@ templ (c Commands) Search() {
 				spellcheck="false"
 				value={ c.Query }
 				hx-get={ templ.URL(c.Action) }
-				hx-trigger="input changed delay:200ms"
+				hx-trigger="ui-search"
+				hx-include="closest form"
 				hx-target="#hgmx-command-results"
 				hx-select="#hgmx-command-items"
 				hx-select-oob=""
