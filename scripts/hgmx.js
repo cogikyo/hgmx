@@ -171,7 +171,7 @@
       let { search } = ctx;
       if (!search || !current(search)) return;
       if (control(ctx)) return finish(search, "interrupted");
-      if ([401, 403, 404].includes(ctx.response?.status)) results(search.form).replaceChildren();
+      if (elt.isConnected && [401, 403, 404].includes(ctx.response?.status)) results(search.form).replaceChildren();
       finish(search, ctx.status === "swapped" ? "" : "failed");
     },
     htmx_before_viewTransition: (elt, detail) => {
