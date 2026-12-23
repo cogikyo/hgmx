@@ -28,6 +28,12 @@ var (
 	switcher []byte
 	//go:embed tabs.js
 	tabs []byte
+	//go:embed navigation.js
+	navigation []byte
+	//go:embed feedback.js
+	feedback []byte
+	//go:embed forms.js
+	forms []byte
 )
 
 // Path is the mount prefix; keep it in the request path.
@@ -63,6 +69,10 @@ const (
 	Motion
 	Switcher
 	Tabs
+	// NavigationParts runs the bars and command search from ui/navigation; [Navigation] handles page changes.
+	NavigationParts
+	Feedback
+	Forms
 )
 
 // Boost is the hx-boost:inherited value for [Navigation].
@@ -79,6 +89,10 @@ var files = [...]struct {
 	Motion:      {"motion.min.js", motion},
 	Switcher:    {"switcher.js", switcher},
 	Tabs:        {"tabs.js", tabs},
+
+	NavigationParts: {"navigation.js", navigation},
+	Feedback:        {"feedback.js", feedback},
+	Forms:           {"forms.js", forms},
 }
 
 // Handler serves the selected scripts and their matching HTML tags.
