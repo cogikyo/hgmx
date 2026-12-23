@@ -75,7 +75,7 @@ func Bar(label string, links []Link, current string) templ.Component {
 						return templ_7745c5c3_Err
 					}
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, " <button type=\"button\" id=\"mobile-menu-trigger\" popovertarget=\"mobile-menu-expanded\"><svg width=\"1em\" height=\"1em\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><circle cx=\"5\" cy=\"12\" r=\"1.75\"></circle> <circle cx=\"12\" cy=\"12\" r=\"1.75\"></circle> <circle cx=\"19\" cy=\"12\" r=\"1.75\"></circle></svg> More</button><div id=\"mobile-menu-expanded\" popover=\"auto\">")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 4, " <button type=\"button\" id=\"mobile-menu-trigger\" popovertarget=\"mobile-menu-expanded\"><svg width=\"1em\" height=\"1em\" viewBox=\"0 0 24 24\" fill=\"currentColor\" aria-hidden=\"true\"><circle cx=\"5\" cy=\"12\" r=\"1.75\"></circle> <circle cx=\"12\" cy=\"12\" r=\"1.75\"></circle> <circle cx=\"19\" cy=\"12\" r=\"1.75\"></circle></svg> <span>More</span></button><div id=\"mobile-menu-expanded\" popover=\"auto\" tabindex=\"-1\">")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -148,21 +148,21 @@ func destination(link Link, current string) templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, " ")
-			if templ_7745c5c3_Err != nil {
-				return templ_7745c5c3_Err
-			}
+		}
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 11, "<span>")
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
 		}
 		var templ_7745c5c3_Var5 string
 		templ_7745c5c3_Var5, templ_7745c5c3_Err = templ.JoinStringErrs(link.Name)
 		if templ_7745c5c3_Err != nil {
-			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/navigation/navigation.templ`, Line: 56, Col: 13}
+			return templ.Error{Err: templ_7745c5c3_Err, FileName: `ui/navigation/navigation.templ`, Line: 56, Col: 19}
 		}
 		_, templ_7745c5c3_Err = templ_7745c5c3_Buffer.WriteString(templ.EscapeString(templ_7745c5c3_Var5))
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</a>")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 12, "</span></a>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
@@ -265,7 +265,7 @@ func (c Commands) Search() templ.Component {
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "\" hx-trigger=\"ui-search\" hx-include=\"closest form\" hx-target=\"#hgmx-command-results\" hx-select=\"#hgmx-command-items\" hx-select-oob=\"\" hx-swap=\"innerHTML\" hx-sync=\"queue last\" hx-replace-url=\"true\"> <button type=\"submit\">Search</button><div role=\"status\"></div></form><div id=\"hgmx-command-results\" aria-live=\"polite\"><div id=\"hgmx-command-items\">")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 18, "\" hx-trigger=\"ui-search\" hx-include=\"closest form\" hx-target=\"#hgmx-command-results\" hx-select=\"#hgmx-command-items\" hx-select-oob=\"\" hx-swap=\"innerHTML\" hx-sync=\"queue last\" hx-replace-url=\"true\"> <button type=\"submit\" data-ui=\"button\" data-variant=\"secondary\">Search</button><div role=\"status\"></div></form><div id=\"hgmx-command-results\" aria-live=\"polite\"><div id=\"hgmx-command-items\">")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

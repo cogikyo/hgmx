@@ -30,9 +30,9 @@ templ Bar(label string, links []Link, current string) {
 							<circle cx="12" cy="12" r="1.75"></circle>
 							<circle cx="19" cy="12" r="1.75"></circle>
 						</svg>
-						More
+						<span>More</span>
 					</button>
-					<div id="mobile-menu-expanded" popover="auto">
+					<div id="mobile-menu-expanded" popover="auto" tabindex="-1">
 						for _, link := range links[3:] {
 							@destination(link, current)
 						}
@@ -53,7 +53,7 @@ templ destination(link Link, current string) {
 		if link.Icon != nil {
 			@link.Icon
 		}
-		{ link.Name }
+		<span>{ link.Name }</span>
 	</a>
 }
 
@@ -96,7 +96,7 @@ templ (c Commands) Search() {
 				hx-sync="queue last"
 				hx-replace-url="true"
 			/>
-			<button type="submit">Search</button>
+			<button type="submit" data-ui="button" data-variant="secondary">Search</button>
 			<div role="status"></div>
 		</form>
 		<div id="hgmx-command-results" aria-live="polite">
