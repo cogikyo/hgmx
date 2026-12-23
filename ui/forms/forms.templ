@@ -1,0 +1,139 @@
+package forms
+
+import (
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type Field struct {
+	ID    string
+	Name  string
+	Label string
+	Value string
+	Hint  string
+	Error string
+}
+
+type Option struct {
+	Value string
+	Label string
+}
+
+type Kind string
+
+const (
+	Text   Kind = "text"
+	Search Kind = "search"
+	Date   Kind = "date"
+)
+
+func (f Field) described() string {
+	var ids []string
+	if f.Hint != "" {
+		ids = append(ids, f.ID+"-hint")
+	}
+	if f.Error != "" {
+		ids = append(ids, f.ID+"-error")
+	}
+	return strings.Join(ids, " ")
+}
+
+func (f Field) option(i int) string {
+	if i == 0 {
+		return f.ID
+	}
+	return f.ID + "-" + strconv.Itoa(i)
+}
+
+func focusAt(attrs templ.Attributes, here bool) templ.Attributes {
+	if _, ok := attrs["autofocus"]; here || !ok {
+		return attrs
+	}
+	rest := maps.Clone(attrs)
+	delete(rest, "autofocus")
+	return rest
+}
+
+templ notes(field Field) {
+	if field.Hint != "" {
+		<p id={ field.ID + "-hint" } data-ui="hint">{ field.Hint }</p>
+	}
+	if field.Error != "" {
+		<p id={ field.ID + "-error" } data-ui="error">{ field.Error }</p>
+	}
+}
+
+templ Input(field Field, kind Kind, attrs templ.Attributes) {
+	<div data-ui="field">
+		<label for={ field.ID }>{ field.Label }</label>
+		@notes(field)
+		<input
+			id={ field.ID }
+			name={ field.Name }
+			type={ string(kind) }
+			value={ field.Value }
+			if d := field.described(); d != "" {
+				aria-describedby={ d }
+			}
+			if field.Error != "" {
+				aria-invalid="true"
+			}
+			{ attrs... }
+		/>
+	</div>
+}
+
+templ Select(field Field, options []Option, attrs templ.Attributes) {
+	<div data-ui="field">
+		<label for={ field.ID }>{ field.Label }</label>
+		@notes(field)
+		<select
+			id={ field.ID }
+			name={ field.Name }
+			if d := field.described(); d != "" {
+				aria-describedby={ d }
+			}
+			if field.Error != "" {
+				aria-invalid="true"
+			}
+			{ attrs... }
+		>
+			for _, o := range options {
+				<option value={ o.Value } selected?={ o.Value == field.Value }>{ o.Label }</option>
+			}
+		</select>
+	</div>
+}
+
+templ Segments(field Field, options []Option, attrs templ.Attributes) {
+	{{ focus := max(0, slices.IndexFunc(options, func(o Option) bool { return o.Value == field.Value })) }}
+	<fieldset
+		data-ui="segments"
+		if d := field.described(); d != "" {
+			aria-describedby={ d }
+		}
+	>
+		<legend>{ field.Label }</legend>
+		@notes(field)
+		<div>
+			for i, o := range options {
+				<label>
+					<input
+						type="radio"
+						id={ field.option(i) }
+						name={ field.Name }
+						value={ o.Value }
+						checked?={ o.Value == field.Value }
+						if field.Error != "" {
+							aria-invalid="true"
+						}
+						{ focusAt(attrs, i == focus)... }
+					/>
+					{ o.Label }
+				</label>
+			}
+		</div>
+	</fieldset>
+}
