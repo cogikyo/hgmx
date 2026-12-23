@@ -603,40 +603,65 @@
     color: var(--ui-error-300);
   }
 
-  [data-ui="field"]:has(> :is(input:is([type="text"], [type="search"], [type="date"]), select)),
-  [data-ui="segments"] {
+  [data-ui="field"]:has(> :is(input:is([type="text"], [type="search"], [type="date"]), select, textarea)),
+  [data-ui="segments"],
+  [data-ui="choices"] {
     scroll-margin-block: 4.5rem calc(4.5rem + env(safe-area-inset-bottom));
   }
 
   [data-ui="field"] {
-    :is(input:is([type="text"], [type="search"], [type="date"]), select) {
-      min-height: 2.75rem;
+    :is(input:is([type="text"], [type="search"], [type="date"]), select, textarea) {
       font: inherit;
       font-size: 1rem;
       font-weight: 400;
       color-scheme: dark;
+
+      &:disabled {
+        cursor: not-allowed;
+        opacity: 0.6;
+      }
     }
 
-    select {
+    :is(input:is([type="text"], [type="search"], [type="date"]), select) {
+      min-height: 2.75rem;
+    }
+
+    :is(select, textarea) {
       box-sizing: border-box;
       width: 100%;
-      padding: 0.6rem 2.5rem 0.6rem 0.9rem;
       border: 1px solid var(--ui-line-field);
       border-radius: var(--radius-control);
-      appearance: none;
-      background:
-        linear-gradient(45deg, transparent 50%, var(--ui-text-muted) 50%) right 1.25rem center / 0.3rem 0.3rem,
-        linear-gradient(135deg, var(--ui-text-muted) 50%, transparent 50%) right 0.95rem center / 0.3rem 0.3rem,
-        color-mix(in oklch, var(--ui-inset) 40%, transparent);
-      background-repeat: no-repeat;
+      background: color-mix(in oklch, var(--ui-inset) 40%, transparent);
       color: var(--ui-text-strong);
-      cursor: pointer;
 
       &:focus-visible {
         outline: none;
         border-color: var(--ui-focus);
         box-shadow: 0 0 0 3px color-mix(in oklch, var(--ui-focus) 30%, transparent);
       }
+    }
+
+    textarea {
+      display: block;
+      padding: 0.6rem 0.9rem;
+      resize: vertical;
+
+      @supports (field-sizing: content) and (min-height: calc(attr(rows type(<number>), 2) * 1lh)) {
+        field-sizing: content;
+        min-height: calc(attr(rows type(<number>), 2) * 1lh + 1.2rem + 2px);
+        resize: none;
+      }
+    }
+
+    select {
+      padding: 0.6rem 2.5rem 0.6rem 0.9rem;
+      appearance: none;
+      background:
+        linear-gradient(45deg, transparent 50%, var(--ui-text-muted) 50%) right 1.25rem center / 0.3rem 0.3rem,
+        linear-gradient(135deg, var(--ui-text-muted) 50%, transparent 50%) right 0.95rem center / 0.3rem 0.3rem,
+        color-mix(in oklch, var(--ui-inset) 40%, transparent);
+      background-repeat: no-repeat;
+      cursor: pointer;
 
       @media (forced-colors: active) {
         appearance: auto;
@@ -644,19 +669,20 @@
       }
     }
 
-    :is(input, select)[aria-invalid="true"]:not(:focus-visible) {
+    :is(input, select, textarea)[aria-invalid="true"]:not(:focus-visible) {
       border-color: var(--ui-error-401);
     }
 
     @media (forced-colors: active) {
-      :is(input:is([type="text"], [type="search"], [type="date"]), select):focus-visible {
+      :is(input:is([type="text"], [type="search"], [type="date"]), select, textarea):focus-visible {
         outline: 2px solid Highlight;
         outline-offset: 2px;
       }
     }
   }
 
-  [data-ui="segments"] {
+  [data-ui="segments"],
+  [data-ui="choices"] {
     display: grid;
     gap: 0.35rem;
     min-width: 0;
@@ -671,7 +697,9 @@
       margin-bottom: 0.35rem;
       padding: 0;
     }
+  }
 
+  [data-ui="segments"] {
     > div {
       display: flex;
       flex-wrap: wrap;
@@ -685,7 +713,7 @@
       background: color-mix(in oklch, var(--ui-inset) 40%, transparent);
     }
 
-    &:has([aria-invalid="true"]) > div {
+    &:has(> [data-ui="error"]) > div {
       border-color: var(--ui-error-401);
     }
 
@@ -746,6 +774,60 @@
       opacity: 0;
       cursor: inherit;
     }
+  }
+
+  [data-ui="choices"] {
+    > label {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-content: center;
+      justify-self: start;
+      column-gap: 0.75rem;
+      box-sizing: border-box;
+      min-width: 2.75rem;
+      min-height: 2.75rem;
+      padding-block: 0.375rem;
+      font-size: 1rem;
+      font-weight: 400;
+      line-height: 1.5;
+      color: var(--ui-text-strong);
+      overflow-wrap: anywhere;
+      cursor: pointer;
+
+      &:has(:disabled) {
+        cursor: not-allowed;
+        opacity: 0.6;
+      }
+    }
+
+    input {
+      width: 1.25rem;
+      height: 1.25rem;
+      margin: calc((1lh - 1.25rem) / 2) 0;
+      accent-color: var(--ui-primary-400);
+      color-scheme: dark;
+      cursor: inherit;
+
+      &:focus-visible {
+        outline: 2px solid var(--ui-focus);
+        outline-offset: 2px;
+      }
+    }
+
+    > label > [data-ui="hint"] {
+      grid-column: 2;
+    }
+  }
+
+  [data-ui] [data-visually-hidden] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 
   form[data-ui-check][aria-busy="true"] [type="submit"] {

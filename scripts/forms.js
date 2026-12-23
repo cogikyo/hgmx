@@ -85,7 +85,7 @@
     queueMicrotask(() => {
       const el = document.activeElement;
       if (!task.target.contains(el)) return;
-      const field = el.closest('[data-ui="field"], [data-ui="segments"]') ?? el;
+      const field = el.closest('[data-ui="field"], [data-ui="segments"], [data-ui="choices"]') ?? el;
       field.scrollIntoView({ block: "nearest", behavior: "instant" });
     });
   });

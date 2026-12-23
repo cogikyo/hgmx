@@ -1,6 +1,7 @@
 package forms
 
 import (
+	"cmp"
 	"maps"
 	"slices"
 	"strconv"
@@ -8,17 +9,19 @@ import (
 )
 
 type Field struct {
-	ID    string
-	Name  string
-	Label string
-	Value string
-	Hint  string
-	Error string
+	ID        string
+	Name      string
+	Label     string
+	HideLabel bool
+	Value     string
+	Hint      string
+	Error     string
 }
 
 type Option struct {
 	Value string
 	Label string
+	Hint  string
 }
 
 type Kind string
@@ -38,6 +41,17 @@ func (f Field) described() string {
 		ids = append(ids, f.ID+"-error")
 	}
 	return strings.Join(ids, " ")
+}
+
+func (f Field) aria() templ.Attributes {
+	attrs := templ.Attributes{}
+	if d := f.described(); d != "" {
+		attrs["aria-describedby"] = d
+	}
+	if f.Error != "" {
+		attrs["aria-invalid"] = "true"
+	}
+	return attrs
 }
 
 func (f Field) option(i int) string {
@@ -67,19 +81,14 @@ templ notes(field Field) {
 
 templ Input(field Field, kind Kind, attrs templ.Attributes) {
 	<div data-ui="field">
-		<label for={ field.ID }>{ field.Label }</label>
+		<label for={ field.ID } data-visually-hidden?={ field.HideLabel }>{ field.Label }</label>
 		@notes(field)
 		<input
 			id={ field.ID }
 			name={ field.Name }
 			type={ string(kind) }
 			value={ field.Value }
-			if d := field.described(); d != "" {
-				aria-describedby={ d }
-			}
-			if field.Error != "" {
-				aria-invalid="true"
-			}
+			{ field.aria()... }
 			{ attrs... }
 		/>
 	</div>
@@ -87,17 +96,12 @@ templ Input(field Field, kind Kind, attrs templ.Attributes) {
 
 templ Select(field Field, options []Option, attrs templ.Attributes) {
 	<div data-ui="field">
-		<label for={ field.ID }>{ field.Label }</label>
+		<label for={ field.ID } data-visually-hidden?={ field.HideLabel }>{ field.Label }</label>
 		@notes(field)
 		<select
 			id={ field.ID }
 			name={ field.Name }
-			if d := field.described(); d != "" {
-				aria-describedby={ d }
-			}
-			if field.Error != "" {
-				aria-invalid="true"
-			}
+			{ field.aria()... }
 			{ attrs... }
 		>
 			for _, o := range options {
@@ -115,7 +119,7 @@ templ Segments(field Field, options []Option, attrs templ.Attributes) {
 			aria-describedby={ d }
 		}
 	>
-		<legend>{ field.Label }</legend>
+		<legend data-visually-hidden?={ field.HideLabel }>{ field.Label }</legend>
 		@notes(field)
 		<div>
 			for i, o := range options {
@@ -126,9 +130,6 @@ templ Segments(field Field, options []Option, attrs templ.Attributes) {
 						name={ field.Name }
 						value={ o.Value }
 						checked?={ o.Value == field.Value }
-						if field.Error != "" {
-							aria-invalid="true"
-						}
 						{ focusAt(attrs, i == focus)... }
 					/>
 					{ o.Label }
@@ -136,4 +137,72 @@ templ Segments(field Field, options []Option, attrs templ.Attributes) {
 			}
 		</div>
 	</fieldset>
+}
+
+templ Textarea(field Field, attrs templ.Attributes) {
+	<div data-ui="field">
+		<label for={ field.ID } data-visually-hidden?={ field.HideLabel }>{ field.Label }</label>
+		@notes(field)
+		<textarea id={ field.ID } name={ field.Name } { field.aria()... } { attrs... }>{ "\n" + field.Value }</textarea>
+	</div>
+}
+
+templ Checkbox(field Field, checked bool, attrs templ.Attributes) {
+	{{ field.Value = cmp.Or(field.Value, "on") }}
+	<div data-ui="choices">
+		@notes(Field{ID: field.ID, Error: field.Error})
+		@choice("checkbox", field, checked, attrs)
+	</div>
+}
+
+templ Checkboxes(field Field, options []Option, picked []string, attrs templ.Attributes) {
+	@choices("checkbox", field, options, picked, 0, attrs)
+}
+
+templ Radios(field Field, options []Option, attrs templ.Attributes) {
+	{{ focus := max(0, slices.IndexFunc(options, func(o Option) bool { return o.Value == field.Value })) }}
+	@choices("radio", field, options, []string{field.Value}, focus, attrs)
+}
+
+templ choices(kind string, field Field, options []Option, picked []string, focus int, attrs templ.Attributes) {
+	{{ group := Field{ID: field.ID + "-group", Hint: field.Hint, Error: field.Error} }}
+	<fieldset
+		data-ui="choices"
+		if d := group.described(); d != "" {
+			aria-describedby={ d }
+		}
+	>
+		<legend data-visually-hidden?={ field.HideLabel }>{ field.Label }</legend>
+		@notes(group)
+		for i, o := range options {
+			@choice(kind, Field{
+				ID:    field.option(i),
+				Name:  field.Name,
+				Label: o.Label,
+				Value: o.Value,
+				Hint:  o.Hint,
+			}, slices.Contains(picked, o.Value), focusAt(attrs, i == focus))
+		}
+	</fieldset>
+}
+
+templ choice(kind string, field Field, checked bool, attrs templ.Attributes) {
+	<label>
+		<input
+			type={ kind }
+			id={ field.ID }
+			name={ field.Name }
+			value={ field.Value }
+			checked?={ checked }
+			if field.Hint != "" {
+				aria-labelledby={ field.ID + "-label" }
+			}
+			{ field.aria()... }
+			{ attrs... }
+		/>
+		<span id={ field.ID + "-label" } data-visually-hidden?={ field.HideLabel }>{ field.Label }</span>
+		if field.Hint != "" {
+			<span id={ field.ID + "-hint" } data-ui="hint">{ field.Hint }</span>
+		}
+	</label>
 }
