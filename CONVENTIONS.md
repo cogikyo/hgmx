@@ -514,6 +514,8 @@ GORM models and tags define the target schema.
 
 Export `Schema` from `store/schema.go` as a `migrate.Schema` with a unique `Name`, current `Enums` and all `Models`.
 Register `migrate.Run(auth.Schema, store.Schema)` under `"migrate"` in `cli.Dispatch`, putting library schemas first.
+`Up` refuses a table that two schemas both register, or that GORM would migrate from a different Go type in each.
+GORM can also migrate the models that belongs-to and many-to-many fields reach, but not those of has-one or has-many fields.
 `Run` opens a pool from `PG*` env and accepts only `up`; a caller that holds a pool calls `migrate.Up`.
 Both refuse to run without `PGDATABASE`.
 Put SQL in `store/init/pre/*.sql` or `store/init/post/*.sql`, embed `init` and set `Init`; omit both when there are no files.

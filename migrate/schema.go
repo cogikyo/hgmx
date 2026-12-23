@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -65,6 +66,7 @@ func Run(schemas ...Schema) cli.Command {
 // The second runs pre SQL, AutoMigrate and post SQL.
 // On existing tables, AutoMigrate may only add nullable columns and non-unique indexes.
 // Up refuses any other change and rolls the second back.
+// Before any DDL, it refuses a table that two schemas register or that AutoMigrate would build from different types.
 // It also refuses when a table differs from what its models define, since AutoMigrate skips some changes.
 // Init files run on every up and must be idempotent and transactional.
 func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err error) {
@@ -189,34 +191,63 @@ func Up(ctx context.Context, db *gorm.DB, schemas []Schema, out io.Writer) (err 
 	return nil
 }
 
-// parse refuses schema-qualified table names and returns the table and column of each field tagged -:migration.
+// parse returns the table and column of each field tagged -:migration.
+// It refuses schema-qualified table names and tables that two schemas define.
 // It runs before the first AutoMigrate because parsing a has-many parent adds the foreign key
 // to its child's model, and an earlier schema may register that child.
 func parse(db *gorm.DB, schemas []Schema) (map[[2]string]bool, error) {
 	kept := map[[2]string]bool{}
+	registered := map[string]string{}
 	for _, s := range schemas {
 		for _, model := range s.Models {
 			stmt := &gorm.Statement{DB: db}
 			if err := stmt.Parse(model); err != nil {
 				return nil, fmt.Errorf("schema %s: models: %w", s.Name, err)
 			}
-			tables := []string{stmt.Schema.Table}
-			for _, rel := range stmt.Schema.Relationships.Many2Many {
-				tables = append(tables, rel.JoinTable.Table)
+			table := stmt.Schema.Table
+			if first, ok := registered[table]; ok && first != s.Name {
+				return nil, conflict(first, s.Name, table)
 			}
-			for _, table := range tables {
-				if strings.Contains(table, ".") {
-					return nil, fmt.Errorf("schema %s: model %s: table %s names a schema; table names carry no schema", s.Name, stmt.Schema.ModelType, table)
-				}
-			}
+			registered[table] = s.Name
 			for _, f := range stmt.Schema.Fields {
 				if f.IgnoreMigration {
-					kept[[2]string{stmt.Schema.Table, f.DBName}] = true
+					kept[[2]string{table, f.DBName}] = true
 				}
 			}
 		}
 	}
+
+	type claim struct {
+		schema string
+		model  reflect.Type
+	}
+	planned := map[string]claim{}
+	// AutoMigrate also migrates models that relations reach, so an unregistered copy could change another schema's table.
+	migrator := db.Migrator().(interface{ ReorderModels([]any, bool) []any })
+	for _, s := range schemas {
+		for _, model := range migrator.ReorderModels(s.Models, true) {
+			stmt := &gorm.Statement{DB: db}
+			if err := stmt.Parse(model); err != nil {
+				return nil, fmt.Errorf("schema %s: models: %w", s.Name, err)
+			}
+			table := stmt.Schema.Table
+			if strings.Contains(table, ".") {
+				return nil, fmt.Errorf("schema %s: table %s names a schema; table names carry no schema", s.Name, table)
+			}
+			c := claim{s.Name, stmt.Schema.ModelType}
+			first, ok := planned[table]
+			if !ok {
+				planned[table] = c
+			} else if first.schema != c.schema && first.model != c.model {
+				return nil, conflict(first.schema, c.schema, table)
+			}
+		}
+	}
 	return kept, nil
+}
+
+func conflict(a, b, table string) error {
+	return fmt.Errorf("schemas %s and %s both define table %s; register its model in one schema, and refer to it from the other by that Go type or by a foreign key in init/post SQL", a, b, table)
 }
 
 const scratch = "hgmx_models"
