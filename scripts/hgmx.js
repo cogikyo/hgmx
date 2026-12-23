@@ -12,9 +12,7 @@
   const boostedGet = ({ headers, method }) =>
     headers["HX-Boosted"] && !restore({ headers }) && method === "GET";
   const control = ({ hx }) => Boolean(hx?.redirect || hx?.refresh === "true" || hx?.location);
-  const clientError = (status) => status >= 400 && status < 500;
   const controlResponse = (res) =>
-    clientError(res.status) ||
     Boolean(res.headers.get("HX-Redirect") || res.headers.get("HX-Refresh") === "true" || res.headers.get("HX-Location"));
   const searchForm = (target) => {
     let form = target?.form ?? target?.closest?.("form");
@@ -58,7 +56,7 @@
   const ask = (form, data, submitter) => {
     let last = asks.get(form);
     clearTimeout(last?.timer);
-    let search = { form, data, submitter, seq, pending: true, shown: last?.shown };
+    let search = { form, data, submitter, seq, pending: true };
     asks.set(form, search);
     show(form, "busy");
     return search;
@@ -79,18 +77,10 @@
     if (last?.pending && last.data === data) return;
     edits.set(form, lastEdit = ++seq);
     if (!input || event.isComposing) return;
-    if (last?.shown === data) {
-      finish(last);
-      last.seq = 0;
-      return;
-    }
     let search = ask(form, data);
     if (latest && !latest.done && restore(latest.request) && clashes(latest, form)) return finish(search, "interrupted");
     search.timer = setTimeout(() => {
-      if (!input.isConnected) {
-        search.shown = undefined;
-        return finish(search);
-      }
+      if (!input.isConnected) return finish(search);
       htmx.trigger(input, "ui-search", { search });
       if (!search.sent) finish(search, "failed");
     }, 200);
@@ -98,13 +88,11 @@
   const interrupt = (ctx, before = Infinity) => {
     for (const form of searchForms(document.documentElement)) {
       let search = asks.get(form);
-      if (!search || search === ctx.search || search.seq >= before || !clashes(ctx, form)) continue;
-      search.shown = undefined;
-      if (search.pending) finish(search, "interrupted");
+      if (search?.pending && search !== ctx.search && search.seq < before && clashes(ctx, form)) finish(search, "interrupted");
     }
   };
   const superseded = (ctx) => {
-    if (lastEdit <= ctx.seq || !boostedGet(ctx.request) || control(ctx) || clientError(ctx.response?.status)) return false;
+    if (lastEdit <= ctx.seq || !boostedGet(ctx.request) || control(ctx)) return false;
     let target = targetElement(ctx);
     for (const form of searchForms(document.documentElement)) {
       let newest = target?.contains(form) ? edits.get(form) : asks.get(form)?.seq;
@@ -141,7 +129,7 @@
         ctx.request.timeout = 8000;
       }
       if (navigation(ctx.request)) ctx.seq = ++seq;
-      // As in a plain browser, a newer submit replaces the one still loading.
+      // htmx queues only the first waiting submit, so a third one would be lost.
       if (elt.matches("form") && boostedGet(ctx.request) && !api.attributeValue(elt, "hx-sync")) elt.setAttribute("hx-sync", "replace");
     },
     htmx_before_request: (elt, { ctx }) => {
@@ -168,10 +156,6 @@
       }
       if (search && !control(ctx)) {
         let { status } = ctx.response;
-        if ([401, 403, 404].includes(status)) {
-          results(search.form).replaceChildren();
-          search.shown = undefined;
-        }
         if (status !== 200 && !(status === 422 && submitted(search))) return false;
         // htmx 4.0.0 sets the URL before htmx:before:swap, so check the page here.
         let select = ctx.hx.reselect ?? ctx.select;
@@ -187,9 +171,8 @@
       let { search } = ctx;
       if (!search || !current(search)) return;
       if (control(ctx)) return finish(search, "interrupted");
-      if (ctx.status !== "swapped") return finish(search, "failed");
-      if (ctx.response.status === 200) search.shown = search.data;
-      finish(search);
+      if ([401, 403, 404].includes(ctx.response?.status)) results(search.form).replaceChildren();
+      finish(search, ctx.status === "swapped" ? "" : "failed");
     },
     htmx_before_viewTransition: (elt, detail) => {
       let { ctx, task } = detail;
