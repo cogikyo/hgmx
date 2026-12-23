@@ -141,6 +141,8 @@
         ctx.request.timeout = 8000;
       }
       if (navigation(ctx.request)) ctx.seq = ++seq;
+      // As in a plain browser, a newer submit replaces the one still loading.
+      if (elt.matches("form") && boostedGet(ctx.request) && !api.attributeValue(elt, "hx-sync")) elt.setAttribute("hx-sync", "replace");
     },
     htmx_before_request: (elt, { ctx }) => {
       if (ctx.search && !current(ctx.search)) return false;
