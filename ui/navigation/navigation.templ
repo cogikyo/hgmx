@@ -96,8 +96,8 @@ templ (c Commands) Search() {
 				hx-replace-url="true"
 			/>
 			<button type="submit">Search</button>
+			<div role="status"></div>
 		</form>
-		<div role="status"></div>
 		<div id="hgmx-command-results" aria-live="polite">
 			<div id="hgmx-command-items">
 				if len(c.Pages)+len(c.Records.Links) == 0 {
