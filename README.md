@@ -111,6 +111,7 @@ Before planning a store release, read [App Launch Requirements](CONVENTIONS.md#a
 - **`auth`** provides passwordless accounts, origin-bound sessions and the native Connect API.
 - **`private`** tests that a private site's gate refuses signed-out requests outside its exemptions.
 - **`mail`** queues messages for background delivery and builds the SMTP sender from env.
+- **`files`** stores private and public uploads in S3 or a development folder, with their facts in Postgres; see [its rules](CONVENTIONS.md#files).
 - **`credential`** declares site secrets, exports `credentials.json` and runs live provider checks.
 - **`clientip`** selects client addresses behind `HGMX_TRUSTED_PROXY`.
 - **`static`** serves file sets at hashed URLs or fixed root URLs, with a disk-backed dev mode.

@@ -508,7 +508,7 @@ Postgres `NOTIFY` sent inside the transaction is delivered only on commit.
 ### Domain Tables
 
 - **Name a domain's tables after it** with `TableName`, such as `shop_orders`.
-- **Foreign keys and joins reach only its own tables, its parents' and shared ones**, meaning the app store's and auth's.
+- **Foreign keys and joins reach only its own tables, its parents' and shared ones**, meaning the app store's, auth's and [`files`](#files).
   - A shared table never references a domain's.
 - **Keep work that must commit together in one domain.**
   - For a shared record, the shared store exports a function that takes the domain's transaction.
@@ -521,6 +521,31 @@ These behaviours most often surprise:
 - **`pg.JSON[T]` does not preserve SQL NULL**; use it on `NOT NULL DEFAULT` columns.
 - **Register current `pg.Enum` values in `Schema.Enums`**, which `migrate.Run` commits before models.
 - **`db.Where("x IN ?", vs)` with an empty slice** produces `IN (NULL)` and matches no rows.
+
+### Files
+
+**Store every upload with hgmx's `files` package**, which keeps bytes in S3 or a development folder and facts in Postgres.
+`go doc -all github.com/cogikyo/hgmx/files` covers settings, `Save` for forms with several files, and wiring `Schema`, `KeyIDCredential`, `SecretCredential`, `Open`, `Mount` and `Close`.
+
+```go
+type Photo struct { // In store/.
+	ID     pg.ID
+	FileID pg.ID `gorm:"not null;index"`
+	File   files.File
+}
+
+f, err := photos.Upload(w, r, "photo")
+err = tx.Create(&Photo{ID: pg.NewID(), File: f}).Error // Records the file and its link together.
+photo, err := st.Photo(ctx, id, user.ID)               // Finds only a photo that this user may see.
+photos.Serve(w, r, photo.File)
+```
+
+- **Use a `Private` store unless anyone may see every file.**
+- **Delete the link, then its `files.File`, in one transaction**; Postgres refuses while anything still links to it.
+- **Give public files their own origin**, where the CDN adds `X-Content-Type-Options: nosniff`.
+- **In the [CSP](#csp-literal), list that origin only under `img-src` and `media-src`**, never `script-src`.
+  - Private audio and video need `media-src 'self'`.
+- **Cloudflare refuses request bodies over 100 MB** on its Free and Pro plans, whatever limit the store sets.
 
 ## Migrations
 
