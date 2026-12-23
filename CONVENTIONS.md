@@ -152,7 +152,8 @@ This was verified with htmx 4.0.0 in Chromium and Firefox, under the boost from 
   - Write no input, delay or submit trigger.
 - **`hx-target="#results"` with `hx-swap="innerHTML"` and `hx-select="#items"`** target a stable wrapper around the list.
   - htmx resolves a queued request's target when it fires, so a swapped-out target strands the next response.
-- **`hx-sync="queue last"`** keeps the newest search while one is in flight.
+- **`hx-sync="queue last"`** on the input keeps the newest search while one is in flight.
+  - Leave `hx-sync` off the form: `drop` there would leave the status at "Searching…".
 - **`hx-include="closest form"`** sends the filters beside the input. Filters sit inside the form, never linked with `form=`.
 - **`hx-select-oob=""`** stops the inherited body value from re-morphing the nav on every search.
 - **`hx-replace-url="true"`** updates the URL; `hx-push-url` would add a history entry per search.
@@ -206,7 +207,7 @@ A boosted request or a history restore reloads its own address, and any other ht
 
 **`scripts.Navigation`** loads htmx and hx-preload with [scripts/hgmx.js](scripts/hgmx.js).
 In htmx 4.0.0 it drops a response whose source left the page or whose request was aborted, and a navigation response a newer navigation replaced.
-A boosted GET form with no `hx-sync` of its own aborts the submit still loading when a newer one starts.
+On a boosted GET form with no `hx-sync` of its own, the newest submit wins.
 An htmx GET that is neither boosted nor a history restore swaps nothing on a 5xx, so the content and the URL stay and polling continues.
 Showing that the content is stale is the app's job: `htmx:after:request` reports a failed response, and `htmx:error` a dropped connection.
 After a navigation swap, if focus is outside `main`, it focuses the first `h1` in `main`, or `main` itself.
