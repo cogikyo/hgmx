@@ -37,7 +37,7 @@
       box-sizing: border-box;
       width: 100%;
       min-height: var(--tap);
-      padding: 0.6rem var(--pad-control);
+      padding: 0.5625rem var(--pad-control);
       border: 1px solid var(--ui-line-field);
       border-radius: var(--radius-control);
       background: var(--ui-inset);
@@ -81,7 +81,7 @@
 
         @supports (field-sizing: content) and (min-height: calc(attr(rows type(<number>), 2) * 1lh)) {
           field-sizing: content;
-          min-height: calc(attr(rows type(<number>), 2) * 1lh + 1.2rem + 2px);
+          min-height: calc(attr(rows type(<number>), 2) * 1lh + 1.125rem + 2px);
           resize: none;
         }
       }
@@ -235,13 +235,14 @@
       appearance: none;
       background: var(--ui-inset);
       cursor: inherit;
-      transition-property: background-color, border-color, scale;
-      transition-duration: var(--beat-min);
-      transition-timing-function: var(--ease);
+      transition:
+        background-color var(--beat-min) var(--ease),
+        border-color var(--beat-min) var(--ease),
+        scale var(--beat-max) var(--ease-move);
 
       &[data-tone="danger"] {
         --choice-fill: var(--ui-danger);
-        --choice-mark: var(--ui-inset);
+        --choice-mark: var(--ui-on-tone);
       }
 
       &::before {
