@@ -3,7 +3,7 @@
   --radius-surface: unset;
   --ease: unset;
   --ease-move: unset;
-  --ease-snug: unset;
+  --ease-wall: unset;
 }
 
 @theme inline {

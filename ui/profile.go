@@ -189,10 +189,11 @@ func (p Profile) css() ([]byte, error) {
 	for _, name := range slices.Sorted(maps.Keys(roles)) {
 		fmt.Fprintf(&b, "  --ui-%s: %s;\n", name, colors[name])
 	}
-	b.WriteString("}\n:root {\n")
+	b.WriteString("}\n:root, [data-ui-accent] {\n")
 	for _, name := range slices.Sorted(maps.Keys(was)) {
 		fmt.Fprintf(&b, "  --ui-%s: var(--ui-%s);\n", name, was[name])
 	}
+	b.WriteString("}\n:root {\n")
 	corners.css(&b)
 	feel.css(&b)
 	for _, name := range slices.Sorted(maps.Keys(p.Ground.colors())) {

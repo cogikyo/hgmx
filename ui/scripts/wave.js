@@ -39,7 +39,7 @@ export function exposure() {
 	const grid = { core: 0, cell: 0, x: 0, y: 0, born: 0, until: 0, shown: false, still: null };
 	let side = 0, lead = 0, lights = 0;
 	let at, was, will, part, round, rects, flares;
-	const on = getComputedStyle(document.documentElement).getPropertyValue("--ui-primary-400");
+	const on = getComputedStyle(document.documentElement).getPropertyValue("--ui-accent");
 
 	const level = (i, k, now) => {
 		const t = (now - at[k] - (i & 1 ? 0 : lead)) / SETTLE.span;

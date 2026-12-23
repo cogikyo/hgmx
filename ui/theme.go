@@ -2,6 +2,7 @@ package ui
 
 import (
 	"bytes"
+	"cmp"
 	_ "embed"
 	"encoding/json/v2"
 	"fmt"
@@ -63,6 +64,22 @@ func find[S stop](key string, all []S, name string) (S, error) {
 	return all[i], nil
 }
 
+// still ends every movement at once under reduced motion; --beat-min stays for colour and opacity.
+// A loop of no length never runs, so a busy mark must also read as busy while still.
+const still = `@media (prefers-reduced-motion: reduce) {
+  :root, [data-ui-feel] {
+    --beat-mid: 0ms;
+    --beat-max: 0ms;
+    --beat-cascade: 0ms;
+    --beat-stagger: 0ms;
+    --beat-loop: 0ms;
+    --press: 1;
+    --ease-move: var(--ease);
+    --ease-wall: var(--ease);
+  }
+}
+`
+
 // stops writes a block for each stop, which its data-ui attribute applies.
 func (p Profile) stops(b *bytes.Buffer) error {
 	for _, c := range theme.Corners {
@@ -75,12 +92,19 @@ func (p Profile) stops(b *bytes.Buffer) error {
 		f.css(b)
 		b.WriteString("}\n")
 	}
-	b.WriteString("@media (prefers-reduced-motion: reduce) {\n  :root, [data-ui-feel] {\n    --press: 1;\n  }\n}\n")
-	if p.Color.Seed == "" {
+	b.WriteString(still)
+
+	// Exact outranks an accent, and a role a name points at the primary motif follows it.
+	want := map[string]string{}
+	for role, shade := range roles {
+		shade = cmp.Or(p.Color.Names[role], shade)
+		if p.Color.Exact[role] == "" && strings.HasPrefix(shade, string(palette.Primary)+"-") {
+			want[role] = shade
+		}
+	}
+	if len(want) == 0 {
 		return nil
 	}
-	want := maps.Clone(roles)
-	maps.DeleteFunc(want, func(_, shade string) bool { return !strings.HasPrefix(shade, string(palette.Primary)+"-") })
 	for _, a := range theme.Accents {
 		colors, err := Color{Seed: p.Color.Seed}.resolve(a.Hues, want)
 		if err != nil {
@@ -137,8 +161,8 @@ func (s spring) at(t float64) float64 {
 	return 1 - math.Exp(-s.Decay*math.Pow(t, s.Power))*math.Cos(s.Wave*t)
 }
 
-// snug is s rebounding off its end instead of passing it.
-func (s spring) snug(t float64) float64 {
+// wall is s rebounding off its end instead of passing it.
+func (s spring) wall(t float64) float64 {
 	v := s.at(t)
 	if v > 1 {
 		return 1 - (v-1)*0.35
@@ -165,9 +189,9 @@ func (f feel) css(b *bytes.Buffer) {
 	}
 	fmt.Fprintf(b, "  --press: %s %s;\n", num(f.Press[0]), num(f.Press[1]))
 	ease := fmt.Sprintf("cubic-bezier(%s, %s, %s, %s)", num(f.Ease[0]), num(f.Ease[1]), num(f.Ease[2]), num(f.Ease[3]))
-	move, snug := ease, ease
+	move, wall := ease, ease
 	if f.Spring != nil {
-		move, snug = linear(f.Spring.at), linear(f.Spring.snug)
+		move, wall = linear(f.Spring.at), linear(f.Spring.wall)
 	}
-	fmt.Fprintf(b, "  --ease: %s;\n  --ease-move: %s;\n  --ease-snug: %s;\n", ease, move, snug)
+	fmt.Fprintf(b, "  --ease: %s;\n  --ease-move: %s;\n  --ease-wall: %s;\n", ease, move, wall)
 }

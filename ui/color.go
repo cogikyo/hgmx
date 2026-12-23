@@ -149,18 +149,19 @@ func (c Color) resolve(accent Hues, want map[string]string) (map[string]string, 
 		}
 		d := shades[color].Shades[n]
 		out[name] = palette.OklchToString(&d.Oklch)
-		if alpha != "" {
-			out[name] = strings.TrimSuffix(out[name], ")") + " / " + alpha + "%)"
+		if alpha > 0 {
+			out[name] = fmt.Sprintf("%s / %d%%)", strings.TrimSuffix(out[name], ")"), alpha)
 		}
 	}
 	return out, nil
 }
 
-// shade finds the palette colour and shade ref names, and the alpha percentage after its slash, if any.
-func shade(motifs palette.Mappings, ref string) (palette.Color, int, string, error) {
-	name, alpha, cut := strings.Cut(ref, "/")
-	if a, err := strconv.Atoi(alpha); cut && (err != nil || !within(a, 1, 99)) {
-		return "", 0, "", fmt.Errorf("%q: alpha is outside 1 to 99", ref)
+// shade finds the palette colour and shade ref names, and the alpha percentage after its slash, or 0 without one.
+func shade(motifs palette.Mappings, ref string) (palette.Color, int, int, error) {
+	name, percent, cut := strings.Cut(ref, "/")
+	alpha, err := strconv.Atoi(percent)
+	if cut && (err != nil || !within(alpha, 1, 99)) {
+		return "", 0, 0, fmt.Errorf("%q: alpha is outside 1 to 99", ref)
 	}
 	i := strings.LastIndexByte(name, '-')
 	n, err := strconv.Atoi(name[i+1:])
@@ -172,7 +173,7 @@ func shade(motifs palette.Mappings, ref string) (palette.Color, int, string, err
 			return color, n, alpha, nil
 		}
 	}
-	return "", 0, "", fmt.Errorf("%q is not a palette shade", ref)
+	return "", 0, 0, fmt.Errorf("%q is not a palette shade", ref)
 }
 
 // check admits the lexical form of one CSS colour: a hex, an ASCII word, or one call to a colour function, with any nested call a colour function too.
