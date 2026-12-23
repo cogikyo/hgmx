@@ -143,7 +143,7 @@ Their client behaviour still follows [Interaction and Loading](#interaction-and-
 A machine API for a CLI is a separate surface, and native apps use [the Connect API](#serving-an-app-api).
 
 **Search-as-you-type** filters the page in place: `GET /items?q=` renders the filtered full page.
-The search input sits in a `<form action="/items" data-ui-search hx-sync="queue last">` and carries `hx-get="/items"` with `hx-trigger="ui-search"`.
+The search input sits in a `<form action="/items" data-ui-search>` and carries `hx-get="/items"` with `hx-trigger="ui-search"`.
 `hgmx.js` waits 200 ms after an edit, then fires `ui-search`. The newest edit or submit wins.
 This was verified with htmx 4.0.0 in Chromium and Firefox, under the boost from [Navigation](#navigation):
 
@@ -152,7 +152,7 @@ This was verified with htmx 4.0.0 in Chromium and Firefox, under the boost from 
   - Write no input, delay or submit trigger.
 - **`hx-target="#results"` with `hx-swap="innerHTML"` and `hx-select="#items"`** target a stable wrapper around the list.
   - htmx resolves a queued request's target when it fires, so a swapped-out target strands the next response.
-- **`hx-sync="queue last"` goes on the form and the input**, so a search that a newer one replaced is never sent.
+- **`hx-sync="queue last"`** keeps the newest search while one is in flight.
 - **`hx-include="closest form"`** sends the filters beside the input. Filters sit inside the form, never linked with `form=`.
 - **`hx-select-oob=""`** stops the inherited body value from re-morphing the nav on every search.
 - **`hx-replace-url="true"`** updates the URL; `hx-push-url` would add a history entry per search.
