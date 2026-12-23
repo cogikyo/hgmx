@@ -14,6 +14,9 @@
     --type-page: 1.875rem;
 
     --tap: 2.75rem;
+
+    --beat-wait: 200ms;
+    --beat-loop: 1400ms;
   }
 
   /* Worked out again wherever the corners change, so a round corner never cuts into what it holds. */
@@ -32,6 +35,11 @@
 
   ::-webkit-scrollbar {
     display: none !important;
+  }
+
+  /* A fill to lay over a surface; the tone and every text role stay readable on it. */
+  [data-tone] {
+    --ui-tint: color-mix(in oklch, var(--ui-tone) 12%, transparent);
   }
 
   [data-tone="info"] {

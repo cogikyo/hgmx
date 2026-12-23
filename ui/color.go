@@ -19,6 +19,7 @@ var roles = map[string]string{
 	"inset":   "base-900",       // wells: fields, tracks, phone bars
 	"hover":   "surface-400/8",  // over any surface, under the pointer
 	"active":  "surface-400/16", // the same, pressed or selected
+	"veil":    "base-900/70",    // over the page, behind a modal
 
 	"text":       "surface-50",  // titles, values, body
 	"text-soft":  "surface-300", // labels, buttons, icons
@@ -35,10 +36,12 @@ var roles = map[string]string{
 	"link-hover":   "link-401",
 	"current":      "accent-501", // where you are
 
-	"info":    "info-400",
-	"success": "link-400",
-	"warning": "accent-501",
-	"danger":  "error-300",
+	"info":         "info-400",
+	"success":      "link-400",
+	"warning":      "accent-501",
+	"danger":       "error-300",
+	"danger-hover": "error-301",
+	"on-tone":      "base-900", // on a solid fill of any of these
 }
 
 // was maps the names apps read before the roles settled to the role that replaced each.

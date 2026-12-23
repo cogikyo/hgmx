@@ -11,6 +11,7 @@
   --color-ui-inset: var(--ui-inset);
   --color-ui-hover: var(--ui-hover);
   --color-ui-active: var(--ui-active);
+  --color-ui-veil: var(--ui-veil);
   --color-ui-text: var(--ui-text);
   --color-ui-text-soft: var(--ui-text-soft);
   --color-ui-text-muted: var(--ui-text-muted);
@@ -27,6 +28,10 @@
   --color-ui-success: var(--ui-success);
   --color-ui-warning: var(--ui-warning);
   --color-ui-danger: var(--ui-danger);
+  --color-ui-danger-hover: var(--ui-danger-hover);
+  --color-ui-tone: var(--ui-tone);
+  --color-ui-on-tone: var(--ui-on-tone);
+  --color-ui-tint: var(--ui-tint);
 
   --transition-duration-beat-min: var(--beat-min);
   --transition-duration-beat-mid: var(--beat-mid);

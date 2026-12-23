@@ -4,6 +4,7 @@
   --ui-active: oklch(0.85 0.032 276.31 / 16%);
   --ui-current: oklch(0.79 0.149 059.99);
   --ui-danger: oklch(0.80 0.130 028.30);
+  --ui-danger-hover: oklch(0.80 0.130 021.96);
   --ui-focus: oklch(0.74 0.140 255.03);
   --ui-hover: oklch(0.85 0.032 276.31 / 8%);
   --ui-info: oklch(0.85 0.102 225.03);
@@ -13,10 +14,12 @@
   --ui-link: oklch(0.78 0.137 147.50);
   --ui-link-hover: oklch(0.80 0.114 159.11);
   --ui-on-accent: oklch(0.21 0.024 276.31);
+  --ui-on-tone: oklch(0.21 0.024 276.31);
   --ui-success: oklch(0.78 0.137 147.50);
   --ui-surface: oklch(0.32 0.053 276.31);
   --ui-text: oklch(0.98 0.048 276.31);
   --ui-text-muted: oklch(0.77 0.050 276.31);
   --ui-text-soft: oklch(0.87 0.036 276.31);
+  --ui-veil: oklch(0.21 0.024 276.31 / 70%);
   --ui-warning: oklch(0.79 0.149 059.99);
 }
