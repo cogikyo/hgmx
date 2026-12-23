@@ -152,19 +152,34 @@
   }
 
   [data-ui="button"] {
-    padding: 0.6rem 1rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-width: var(--tap);
+    min-height: var(--tap);
+    padding: 0.6rem max(1rem, var(--pad-control));
     border: 1px solid;
     border-radius: var(--radius-control);
+    font-family: inherit;
+    font-size: var(--type-label);
     font-weight: 600;
+    text-align: center;
+    text-decoration: none;
     cursor: pointer;
-    transition-property: background-color, border-color, color, opacity, scale;
-    transition-duration: var(--beat-min);
-    transition-timing-function: var(--ease);
+    transition:
+      background-color var(--beat-min) var(--ease),
+      border-color var(--beat-min) var(--ease),
+      color var(--beat-min) var(--ease),
+      opacity var(--beat-min) var(--ease),
+      scale var(--beat-max) var(--ease-move);
 
-    @media (prefers-reduced-motion: no-preference) {
-      &:active {
-        scale: var(--press);
-      }
+    &[hidden] {
+      display: none;
+    }
+
+    &:active {
+      scale: var(--press);
     }
 
     &:focus-visible {
@@ -476,12 +491,8 @@
     }
 
     [data-ui="button"] {
-      min-width: 2.75rem;
-      min-height: 2.75rem;
       padding: 0.5rem 0.75rem;
-      font-family: inherit;
-      font-size: 0.875rem;
-      transform: none;
+      scale: none;
       transition: none;
 
       &::before {
