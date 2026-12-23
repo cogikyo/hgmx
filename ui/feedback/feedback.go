@@ -102,6 +102,22 @@ type ProgressProps struct {
 	Attrs         templ.Attributes
 }
 
+type BlankState string
+
+const (
+	Empty BlankState = ""
+	Wait  BlankState = "wait"
+	Fault BlankState = "fault"
+)
+
+type BlankProps struct {
+	State BlankState
+	Title string
+	Note  string
+	Fill  bool
+	Attrs templ.Attributes
+}
+
 func mergeAttrs(sets ...templ.Attributes) templ.Attributes {
 	var out templ.Attributes
 	for _, s := range sets {
@@ -170,6 +186,20 @@ func popoverAttrs(p PopoverProps) templ.Attributes {
 		if _, ok := out["aria-labelledby"]; !ok {
 			out["aria-labelledby"] = p.ID + "-title"
 		}
+	}
+	return out
+}
+
+func blankAttrs(p BlankProps) templ.Attributes {
+	out := mergeAttrs(p.Attrs)
+	if out == nil {
+		out = templ.Attributes{}
+	}
+	if p.State != Empty {
+		out["data-state"] = string(p.State)
+	}
+	if p.Fill {
+		out["data-fill"] = true
 	}
 	return out
 }

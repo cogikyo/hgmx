@@ -26,6 +26,11 @@
     return null;
   };
 
+  const waits = (region) =>
+    [...region.querySelectorAll('[data-ui="blank"][data-state="wait"]')].filter(
+      (el) => el.closest("[data-feedback-region]") === region,
+    );
+
   const visible = (el) => {
     if (!(el instanceof HTMLElement) || !el.isConnected || el.hidden || el.closest("[hidden]")) return false;
     const pop = el.closest("[popover]");
@@ -46,6 +51,7 @@
       if (visible(fallback)) fallback.focus({ preventScroll: true });
     }
     lost.hidden = !show;
+    for (const el of waits(region)) el.hidden = show;
     if (show) {
       const status = own(region, "[data-feedback-status]");
       const msg = lost.querySelector("strong")?.textContent?.trim() ?? "";
@@ -57,7 +63,7 @@
     if (busy) region.setAttribute("aria-busy", "true");
     else region.removeAttribute("aria-busy");
     const pending = own(region, "[data-feedback-pending]");
-    if (pending) pending.hidden = !busy;
+    if (pending) pending.hidden = !busy || waits(region).length > 0;
   };
 
   const announce = (region, target) => {

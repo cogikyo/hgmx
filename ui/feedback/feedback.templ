@@ -82,6 +82,20 @@ templ Progress(p ProgressProps) {
 	</div>
 }
 
+templ Blank(p BlankProps) {
+	<div data-ui="blank" { blankAttrs(p)... }>
+		if p.State == Wait {
+			@Progress(ProgressProps{Label: p.Title, Indeterminate: true})
+		} else if p.Title != "" {
+			<p data-feedback-title>{ p.Title }</p>
+		}
+		if p.Note != "" {
+			<p data-ui="note">{ p.Note }</p>
+		}
+		{ children... }
+	</div>
+}
+
 templ closeMark() {
 	<svg
 		viewBox="0 0 16 16"
