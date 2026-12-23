@@ -285,7 +285,7 @@ The starter uses it, and a site that does follows these rules.
 
 - **Use the standalone CLI 4.3.4** with `main.css` as the one input.
   - hgmx does not check the CLI version, so another version shows up as a stale `main.min.css`.
-- **`main.css` starts with `@import "tailwindcss" source(none);`** and explicit `@source` lines for templ and Go files.
+- **`main.css` starts with `@import "tailwindcss" source(none);`** and explicit `@source` lines for templ and Go files in `views/` and `domains/`.
 - **Mind the layer order:** `ui.css` declares `properties, theme, base, ui, components, utilities`.
   - Site rules in `@layer components` override shared UI, and utilities override both.
 - **Classes built in Go are complete literals** chosen by map or branch, so Tailwind's scan finds them.
@@ -410,13 +410,14 @@ site/
 ├── views/                  # embedded static files and page shell
 │   ├── pages/<name>/       # templ and view-model types
 │   └── components/<name>/  # app-specific components
+├── domains/<name>/         # optional features, each shaped like the app
 ├── api/                    # optional Connect adapters
 ├── proto/                  # optional contracts
 └── apps/                   # optional native apps
 ```
 
 Handlers parse input, call the store and render a full page; serving never migrates.
-Add `middleware/` or domain packages when needed; no empty packages or DI framework.
+Add `middleware/` or helper packages such as `brand/` when needed; no empty packages or DI framework.
 The checks enforce placement and import direction, not the scaffold's `routes.New` signature.
 
 ### Imports: Direction
@@ -426,18 +427,34 @@ Each package may also import its own layer, subject to the page restriction.
 
 | Package                | May import                                                  |
 | ---------------------- | ----------------------------------------------------------- |
-| `routes`               | `middleware`, `store`, domain packages, `views`, page views |
-| `api`                  | `store`, domain packages, generated `proto/...`             |
+| `routes`               | `middleware`, `store`, helper packages, `views`, page views |
+| `api`                  | `store`, helper packages, generated `proto/...`             |
 | `proto`                | `proto/...` only                                            |
-| `middleware`           | `store`, domain packages                                    |
-| A domain package       | Its own domain and `store`                                  |
+| `middleware`           | `store`, helper packages                                    |
+| A helper package       | Its own folder and `store`                                  |
 | `store`                | `store/...`, excluding `store/migrations/...`               |
 | `store/migrations`     | `store/migrations/...` only                                 |
 | `views` and components | `views/...`, excluding `views/pages/...`                    |
 | `views/pages/...`      | `views/...`, including other page views                     |
 
-**Views only render:** they do not import `net/http`, routes, middleware, store or domain packages.
+**Views only render:** they do not import `net/http`, routes, middleware, store or helper packages.
 Standard-library and external imports remain available, except for the `net/http` and gorm restrictions.
+
+### Imports: Domains
+
+**A domain is a feature you can remove or move out, and everything outside `domains/` is shared.**
+`domains/<name>/` repeats the app's folders, such as `routes/`, `store/` and `views/`.
+A feature that needs a parent goes in that parent's own `domains/`; a `domains/` folder anywhere else is an ordinary folder.
+Each package belongs to its nearest domain.
+
+The directions above apply inside each domain, and these limits also cover tests and generated files:
+
+- **A domain imports only itself, its parents and shared code**, and never the `routes/` or `api/` of the app or a parent.
+  - Its helper packages may import any helper package within those limits.
+- **Shared code never imports a domain**, except that `cmd/` and the app's `routes/` and `api/` may import any.
+  - Outside tests, other shared code never imports that `routes/` or `api/`.
+
+**`check` reads only imports.** Review by hand that a domain's SQL keeps to its [tables](#domain-tables), and that its CSS, JS and contracts sit in the app's `views/static/` and `proto/`.
 
 ### Layout: No Internal
 
@@ -466,14 +483,14 @@ To move an older site, `git mv` its root `package main` files there, change the 
 
 ### Gorm: Store Only
 
-**Models and gorm imports stay in `store/`**, including its migrations.
+**Models and gorm imports stay in the app's `store/` and each domain's `store/`**, including their migrations.
 `main` passes `pg.Open`'s result to `store.New` and `pg.Close` without naming a gorm type.
 Test outcomes with `errors.Is` against `pg.ErrNotFound`, `pg.ErrDuplicate` or `pg.ErrForeignKey`.
 
 The scaffold's defaults go further, though no check enforces them:
 
 - **`store.Store` methods take `ctx` first** and query through `s.db.WithContext(ctx)`.
-- **A Store method owns its transactions**; add no generic repository or transaction-passing machinery.
+- **A Store method owns its transactions**; add no generic repository or transaction-passing machinery beyond [Domain Tables](#domain-tables).
   - Auth's `Config.Erase` and `GuestAccess` callbacks use the database handle auth supplies instead.
 - **Raw SQL carries a one-line reason**, and timestamps use `timestamptz`.
 
@@ -487,6 +504,14 @@ Postgres `NOTIFY` sent inside the transaction is delivered only on commit.
 ### Gorm: No Global
 
 **Keep `*gorm.DB` in `store.Store`, not a package variable**, so ownership and test isolation stay visible; test files are exempt.
+
+### Domain Tables
+
+- **Name a domain's tables after it** with `TableName`, such as `shop_orders`.
+- **Foreign keys and joins reach only its own tables, its parents' and shared ones**, meaning the app store's and auth's.
+  - A shared table never references a domain's.
+- **Keep work that must commit together in one domain.**
+  - For a shared record, the shared store exports a function that takes the domain's transaction.
 
 ### Column Types and Queries
 
@@ -514,6 +539,7 @@ GORM models and tags define the target schema.
 
 Export `Schema` from `store/schema.go` as a `migrate.Schema` with a unique `Name`, current `Enums` and all `Models`.
 Register `migrate.Run(auth.Schema, store.Schema)` under `"migrate"` in `cli.Dispatch`, putting library schemas first.
+Each domain's store exports its own `Schema`; register them after the shared ones, parents before children.
 `Up` refuses a table that two schemas both register, or that GORM would migrate from a different Go type in each.
 GORM can also migrate the models that belongs-to and many-to-many fields reach, but not those of has-one or has-many fields.
 `Run` opens a pool from `PG*` env and accepts only `up`; a caller that holds a pool calls `migrate.Up`.
@@ -586,6 +612,11 @@ Committed enum labels, a successful `up` or applied legacy steps survive a later
 - After Google identities exist, recover accounts with the current binary's `auth reset`; an older one leaves linked Google accounts in place.
 
 `auth reset <who>` is recovery, not sign-out: it unlinks Google and revokes that user's passkeys, sessions, codes, links and approved pairings on every host.
+
+### Removing a Domain
+
+1. Delete its folder, its `Schema` registration and every other use of it, then deploy; `up` leaves its tables alone.
+2. A release later, once no binary needs them, drop its tables and enums with `DROP … IF EXISTS` in the app store's `init/pre`, which its `Schema.Init` must embed.
 
 ## Commands
 

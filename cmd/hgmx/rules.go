@@ -55,7 +55,7 @@ var (
 	ruleInternal = &rule{
 		"layout/no-internal",
 		"a site is a main module nobody imports, so internal/ only adds a path segment",
-		"move its packages to routes/, middleware/, store/, views/ or a domain package at the root",
+		"move its packages to routes/, middleware/, store/, views/ or a helper package",
 	}
 	ruleVendor = &rule{
 		"layout/no-vendor",
@@ -84,8 +84,13 @@ var (
 	}
 	ruleDirection = &rule{
 		"imports/direction",
-		"dependencies point one way: routes wires middleware, store, domain packages and views; views only render",
+		"dependencies point one way: routes wires middleware, store, helper packages and views; views only render",
 		"move the code to the package that owns it, or pass the value in as a parameter",
+	}
+	ruleDomains = &rule{
+		"imports/domains",
+		"a domain can be removed or moved out only while no sibling, parent or shared package depends on it, directly or through the app's routes/ or api/",
+		"move what both sides need out of domains/, combine the domains in cmd/server or the app's routes/ or api/, or merge them",
 	}
 	ruleStoreOnly = &rule{
 		"gorm/store-only",
@@ -157,7 +162,7 @@ var (
 var rules = []*rule{
 	ruleHgmxLatest, ruleHgmxRing, ruleHgmxTool, ruleHgmxSkills,
 	ruleJustfile, ruleInternal, ruleVendor, ruleRootGo, ruleCmd, ruleGoVersion, ruleTemplVersion,
-	ruleDirection, ruleStoreOnly, ruleLiveModels,
+	ruleDirection, ruleDomains, ruleStoreOnly, ruleLiveModels,
 	ruleAutoMigrate, ruleGlobal, ruleSlogContext, ruleExit,
 	ruleCSP, ruleInlineJS, ruleBoost, ruleIcons, ruleIconsSource, ruleIconsDrift, ruleIgnore,
 }
@@ -197,9 +202,12 @@ type audit struct {
 	site     site
 	findings []finding
 	ignores  []*ignore
+	gos      []string
 	templs   []string
 	overlay  map[string][]byte
 	maps     map[string]*parser.SourceMap
+
+	misdirected map[[2]string]bool // File and import path that imports/direction reported, so imports/domains stays quiet.
 }
 
 func (a *audit) report(f finding) {
@@ -207,7 +215,7 @@ func (a *audit) report(f finding) {
 }
 
 func runRules(s site) ([]finding, error) {
-	a := &audit{site: s, overlay: map[string][]byte{}, maps: map[string]*parser.SourceMap{}}
+	a := &audit{site: s, overlay: map[string][]byte{}, maps: map[string]*parser.SourceMap{}, misdirected: map[[2]string]bool{}}
 	if err := a.tree(); err != nil {
 		return nil, err
 	}
@@ -224,8 +232,12 @@ func runRules(s site) ([]finding, error) {
 	if err := a.iconRules(); err != nil {
 		return nil, err
 	}
-	if err := a.goRules(); err != nil {
-		return a.resolve(false), err
+	goErr := a.goRules()
+	if err := a.domainRules(); err != nil {
+		return nil, err
+	}
+	if goErr != nil {
+		return a.resolve(false), goErr
 	}
 	return a.resolve(true), nil
 }
@@ -247,6 +259,7 @@ func (a *audit) tree() error {
 			case dir == "." && ext == ".templ":
 				a.report(finding{file: rel, rule: ruleRootGo, msg: "templ file in the module root"})
 			case ext == ".go":
+				a.gos = append(a.gos, rel)
 				if c, ok := packageClause(a.site.path(rel)); ok {
 					dirs[dir] = append(dirs[dir], c)
 				}

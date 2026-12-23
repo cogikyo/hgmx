@@ -8,6 +8,9 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"io/fs"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -19,17 +22,17 @@ import (
 
 const (
 	gormPath = "gorm.io/gorm"
-	domain   = "domain packages"
+	helper   = "helper packages"
 )
 
 var layers = []struct {
 	dir string
 	may []string
 }{
-	{"routes", []string{"routes", "middleware", "store", "views", "views/pages", domain}},
-	{"api", []string{"api", "proto", "store", domain}},
+	{"routes", []string{"routes", "middleware", "store", "views", "views/pages", helper}},
+	{"api", []string{"api", "proto", "store", helper}},
 	{"proto", []string{"proto"}},
-	{"middleware", []string{"middleware", "store", domain}},
+	{"middleware", []string{"middleware", "store", helper}},
 	{"store/migrations", []string{"store/migrations"}},
 	{"store", []string{"store"}},
 	{"views/pages", []string{"views", "views/pages"}},
@@ -41,31 +44,126 @@ type sitePkg struct {
 	rel    string
 	layer  string
 	may    []string
-	domain bool
+	helper bool
+}
+
+// splitDomain cuts the leading domains/<name> pairs off a site-relative folder; domain is empty for shared code.
+func splitDomain(dir string) (domain, rest string) {
+	segs := strings.Split(dir, "/")
+	n := 0
+	for n+1 < len(segs) && segs[n] == "domains" {
+		n += 2
+	}
+	return strings.Join(segs[:n], "/"), strings.Join(segs[n:], "/")
+}
+
+func under(dir, parent string) bool {
+	return dir == parent || strings.HasPrefix(dir, parent+"/")
 }
 
 func (a *audit) classify(p *packages.Package) sitePkg {
 	mod := a.site.mod.Module.Mod.Path
 	rel := strings.TrimPrefix(strings.TrimPrefix(p.PkgPath, mod), "/")
+	domain, rest := splitDomain(rel)
 	sp := sitePkg{pkg: p, rel: rel}
 	if p.Name == "main" {
 		sp.layer = "main"
 		return sp
 	}
 	for _, l := range layers {
-		if rel == l.dir || strings.HasPrefix(rel, l.dir+"/") {
+		if under(rest, l.dir) {
 			sp.layer, sp.may = l.dir, l.may
 			return sp
 		}
 	}
-	sp.layer, _, _ = strings.Cut(rel, "/")
+	sp.helper = true
+	sp.layer = helper
+	if domain == "" {
+		sp.layer, _, _ = strings.Cut(rel, "/")
+	}
 	sp.may = []string{sp.layer, "store"}
-	sp.domain = true
 	return sp
 }
 
 func (sp sitePkg) allows(to sitePkg) bool {
-	return sp.layer == "main" || slices.Contains(sp.may, to.layer) || to.domain && slices.Contains(sp.may, domain)
+	return sp.pkg.Name == "main" || slices.Contains(sp.may, to.layer) || to.helper && slices.Contains(sp.may, helper)
+}
+
+// crossing says why file may not import the folder to, or returns "" when domains allow it.
+func crossing(file, to string) string {
+	from := path.Dir(file)
+	src, srcRest := splitDomain(from)
+	dst, dstRest := splitDomain(to)
+	combines := func(rest string) bool { return under(rest, "routes") || under(rest, "api") }
+	switch {
+	case src == "" && (under(from, "cmd") || combines(srcRest)):
+		return ""
+	case src == "" && dst == "" && combines(dstRest) && !strings.HasSuffix(file, "_test.go"):
+		return "shared code may not import the app's routes/ or api/, which may import any domain"
+	case src == dst:
+		return ""
+	case src == "":
+		return "only cmd/ and the app's routes/ and api/ may import a domain"
+	case under(dst, src):
+		return "a domain may not import its child"
+	case dst != "" && !under(src, dst):
+		return src + " may import only itself, its parents and shared code"
+	case combines(dstRest):
+		return "a domain may not import routes/ or api/ of the app or a parent"
+	}
+	return ""
+}
+
+// domainRules reads import paths instead of loaded packages, so tests, build-tagged and generated files count too.
+// It also follows imports into folders that ./... skips, such as testdata.
+func (a *audit) domainRules() error {
+	mod := a.site.mod.Module.Mod.Path + "/"
+	files := slices.Clone(a.gos)
+	seen := map[string]bool{}
+	for _, rel := range files {
+		seen[path.Dir(rel)] = true
+	}
+	fset := token.NewFileSet()
+	for i := 0; i < len(files); i++ {
+		dir := path.Dir(files[i])
+		var src any
+		if data, ok := a.overlay[a.site.path(files[i])]; ok {
+			src = data
+		}
+		f, err := parser.ParseFile(fset, a.site.path(files[i]), src, parser.ImportsOnly)
+		if f == nil {
+			return err
+		}
+		for _, spec := range f.Imports {
+			imp, _ := strconv.Unquote(spec.Path.Value)
+			to, ok := strings.CutPrefix(imp, mod)
+			if !ok {
+				continue
+			}
+			if msg := crossing(files[i], to); msg != "" && !a.misdirected[[2]string{a.site.path(files[i]), imp}] {
+				a.goReport(fset.Position(spec.Path.Pos()), ruleDomains, fmt.Sprintf("%s imports %s; %s", dir, to, msg), "")
+			}
+			if seen[to] {
+				continue
+			}
+			seen[to] = true
+			more, err := os.ReadDir(a.site.path(to))
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			for _, e := range more {
+				if e.IsDir() || path.Ext(e.Name()) != ".go" {
+					continue
+				}
+				rel := path.Join(to, e.Name())
+				if err := a.directives(rel); err != nil {
+					return err
+				}
+				files = append(files, rel)
+			}
+		}
+	}
+	return nil
 }
 
 func (sp sitePkg) policy() string {
@@ -77,7 +175,7 @@ func (sp sitePkg) policy() string {
 }
 
 func (sp sitePkg) String() string {
-	if sp.rel == sp.layer || sp.domain {
+	if sp.rel == sp.layer || sp.helper {
 		return sp.rel
 	}
 	return fmt.Sprintf("%s (%s)", sp.rel, sp.layer)
@@ -211,6 +309,9 @@ func (a *audit) imports(sp sitePkg, site map[string]sitePkg) {
 				report(ruleLiveModels, fmt.Sprintf("%s imports %s", sp.rel, strings.Join(chain, ", which imports ")))
 			case internal && !sp.allows(to):
 				report(ruleDirection, fmt.Sprintf("%s imports %s; %s", sp.rel, to, sp.policy()))
+				if domain, _ := splitDomain(sp.rel); domain == "" && (under(to.rel, "routes") || under(to.rel, "api")) {
+					a.misdirected[[2]string{p.Fset.File(f.Pos()).Name(), path}] = true
+				}
 			}
 		}
 	}

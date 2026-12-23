@@ -1,6 +1,8 @@
 @import "tailwindcss" source(none);
 @source "../../**/*.templ";
 @source "../../**/*.go";
+@source "../../../domains/**/*.templ";
+@source "../../../domains/**/*.go";
 
 @import "./colors.css";
 @import "./roles.css";
