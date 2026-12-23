@@ -143,16 +143,34 @@ Their client behaviour still follows [Interaction and Loading](#interaction-and-
 A machine API for a CLI is a separate surface, and native apps use [the Connect API](#serving-an-app-api).
 
 **Search-as-you-type** filters the page in place: `GET /items?q=` renders the filtered full page.
-The search input sits in a `<form action="/items">` and carries `hx-get="/items"` with `hx-trigger="input changed delay:200ms"`.
-Each attribute below prevents a failure measured with htmx 4.0.0 in Chromium and Firefox, under the boost from [Navigation](#navigation):
+The search input sits in a `<form action="/items" data-ui-search hx-sync="queue last">` and carries `hx-get="/items"` with `hx-trigger="ui-search"`.
+`hgmx.js` waits 200 ms after an edit, then fires `ui-search`. The newest edit or submit wins.
+This was verified with htmx 4.0.0 in Chromium and Firefox, under the boost from [Navigation](#navigation):
 
+- **`scripts.Navigation` sends every search form's requests.**
+  - Put `hx-get` and `hx-trigger="ui-search"` on the input and never on the form.
+  - Write no input, delay or submit trigger.
 - **`hx-target="#results"` with `hx-swap="innerHTML"` and `hx-select="#items"`** target a stable wrapper around the list.
   - htmx resolves a queued request's target when it fires, so a swapped-out target strands the next response.
-- **`hx-sync="queue last"`** keeps the newest keystroke while a search is in flight.
-- **`hx-select-oob=""`** stops the inherited body value from re-morphing the nav on every keystroke.
-- **`hx-replace-url="true"`** updates the URL; `hx-push-url` would add a history entry per keystroke.
-- **The form is the fallback:** Enter submits it through the boost, and with JS off the plain GET filters.
+- **`hx-sync="queue last"` goes on the form and the input**, so a search that a newer one replaced is never sent.
+- **`hx-include="closest form"`** sends the filters beside the input. Filters sit inside the form, never linked with `form=`.
+- **`hx-select-oob=""`** stops the inherited body value from re-morphing the nav on every search.
+- **`hx-replace-url="true"`** updates the URL; `hx-push-url` would add a history entry per search.
+  - Only one search per page sets the URL. A second one leaves it out, or its late reply erases the first one's query.
+- **The form contains an empty `role="status"` element.** The script writes "Searching…" and failures there.
+  - It also sets `data-state` on the form to `busy`, `failed` or `interrupted` until the search settles.
+- **The form has a Search button**, because the failure message says to press it.
+- **No reset button.** "Clear filters" is a link to the unfiltered page.
+- **For a typed search, results and URL change together**, only on a 200 that contains the results.
+  - A 5xx or lost reply keeps both, the status says so, and the same text can be sent again.
+  - Pressing Search is a page navigation, so its 200 replaces the page and URL even without the results.
+  - Pressing Search while a typed search for the same text is in flight sends a second request.
+- **The `hx-select` target is in every 200 reply, even with no results.**
+  - A reply without it counts as failed and keeps the old results. 401, 403 and 404 clear them.
+- **The form is the fallback:** Enter submits it through the boost, a 422 swaps the page, and with JS off the plain GET filters.
 - **A widget that swaps in part of another route's page** adds `ignoreTitle:true` to `hx-swap`.
+
+A form with `data-ui-search` and no typed `hx-get` only stops an older page load from replacing a newer search.
 
 ## Navigation
 
