@@ -24,7 +24,7 @@ templ Dialog(p DialogProps) {
 						<p { idAttr(p.ID, "-desc")... } data-ui="note">{ p.Description }</p>
 					}
 				</div>
-				<form method="dialog" hx-boost="false" data-feedback-close-form>
+				<form method="dialog" hx-boost="false">
 					<button type="submit" value="close" data-feedback-close aria-label={ closeLabel(p.CloseLabel) }>
 						@closeMark()
 					</button>

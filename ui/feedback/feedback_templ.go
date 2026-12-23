@@ -255,7 +255,7 @@ func Dialog(p DialogProps) templ.Component {
 				return templ_7745c5c3_Err
 			}
 		}
-		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</div><form method=\"dialog\" hx-boost=\"false\" data-feedback-close-form><button type=\"submit\" value=\"close\" data-feedback-close aria-label=\"")
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 17, "</div><form method=\"dialog\" hx-boost=\"false\"><button type=\"submit\" value=\"close\" data-feedback-close aria-label=\"")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}
