@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/cogikyo/hgmx/internal/pgcluster"
 	"github.com/cogikyo/hgmx/pg/internal/config"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"gorm.io/driver/postgres"
@@ -92,8 +93,8 @@ func start() (*server, error) {
 		}
 	}
 	dir := filepath.Join(os.TempDir(), fmt.Sprintf("hgmx-pgtest-%d", os.Getuid()))
-	if socket := filepath.Join(dir, ".s.PGSQL.5432"); len(socket) > 107 {
-		return nil, fmt.Errorf("socket path %s is %d bytes, over the 107-byte limit; set TMPDIR to a shorter directory", socket, len(socket))
+	if err := pgcluster.Fits(dir); err != nil {
+		return nil, err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
@@ -229,16 +230,10 @@ func initdb(dir, data string) error {
 	if err := os.RemoveAll(tmp); err != nil {
 		return err
 	}
-	out, err := exec.Command("initdb", "-D", tmp, "-U", "postgres", "-A", "trust", "-E", "UTF8", "--no-locale", "-N").CombinedOutput()
-	if err != nil {
+	if out, err := pgcluster.Initdb(tmp).CombinedOutput(); err != nil {
 		return fmt.Errorf("initdb: %v: %s", err, out)
 	}
-	conf, err := os.OpenFile(filepath.Join(tmp, "postgresql.conf"), os.O_APPEND|os.O_WRONLY, 0)
-	if err != nil {
-		return err
-	}
-	_, err = fmt.Fprintf(conf, "listen_addresses = ''\nunix_socket_directories = '%s'\nfsync = off\n", strings.ReplaceAll(dir, "'", "''"))
-	if err := errors.Join(err, conf.Close()); err != nil {
+	if err := pgcluster.Configure(tmp, dir); err != nil {
 		return err
 	}
 	return os.Rename(tmp, data)

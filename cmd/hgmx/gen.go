@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"regexp"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/a-h/templ/cmd/templ/fmtcmd"
 	"github.com/a-h/templ/cmd/templ/generatecmd"
@@ -63,7 +65,7 @@ func genCmd(skip []string) (code int) {
 		if !imported {
 			log.Warn(cssInput + " lacks the roles.css import line; add " + rolesLine)
 		}
-		cmd := tailwind(s, s.path(cssOutput))
+		cmd := tailwind(context.Background(), s, s.path(cssOutput))
 		cmd.Stdout, cmd.Stderr = os.Stderr, os.Stderr
 		if err := cmd.Run(); err != nil {
 			log.Error("tailwindcss failed", slog.String("error", err.Error()))
@@ -84,8 +86,8 @@ func genCmd(skip []string) (code int) {
 	return 0
 }
 
-func tailwind(s site, out string, args ...string) *exec.Cmd {
-	cmd := exec.Command("tailwindcss", append([]string{"-i", s.path(cssInput), "-o", out, "--minify"}, args...)...)
+func tailwind(ctx context.Context, s site, out string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "tailwindcss", append([]string{"-i", s.path(cssInput), "-o", out, "--minify"}, args...)...)
 	cmd.Dir = s.dir
 	return cmd
 }
@@ -102,7 +104,7 @@ func staleOutputs(ctx context.Context, s site, k *kit) (stale, edits []string, e
 		if err != nil {
 			return nil, nil, err
 		}
-		if err := g.Run(ctx); err != nil {
+		if err := cmp.Or(g.Run(ctx), ctx.Err()); err != nil {
 			return nil, nil, err
 		}
 		for _, name := range changed() {
@@ -130,7 +132,7 @@ func staleOutputs(ctx context.Context, s site, k *kit) (stale, edits []string, e
 	}
 
 	if s.css() {
-		lines, add, err := staleCSS(s)
+		lines, add, err := staleCSS(ctx, s)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -161,7 +163,7 @@ func roles(s site) (current, imported bool, err error) {
 }
 
 // staleCSS reports the import line main.css lacks, and skips the Tailwind build while roles.css is stale.
-func staleCSS(s site) (stale, edits []string, err error) {
+func staleCSS(ctx context.Context, s site) (stale, edits []string, err error) {
 	current, imported, err := roles(s)
 	if err != nil {
 		return nil, nil, err
@@ -178,7 +180,8 @@ func staleCSS(s site) (stale, edits []string, err error) {
 	}
 	defer os.RemoveAll(tmp)
 	out := filepath.Join(tmp, "main.min.css")
-	cmd := tailwind(s, out)
+	cmd := tailwind(ctx, s, out)
+	cmd.WaitDelay = time.Second
 	if msg, err := cmd.CombinedOutput(); err != nil {
 		return nil, nil, fmt.Errorf("tailwindcss: %w\n%s", err, msg)
 	}
@@ -265,7 +268,7 @@ func devCmd(args []string) (code int) {
 	var tw *exec.Cmd
 	exited := make(chan error, 1)
 	if s.css() {
-		tw = tailwind(s, s.path(cssOutput), "--watch=always")
+		tw = tailwind(context.Background(), s, s.path(cssOutput), "--watch=always")
 		tw.Stdout, tw.Stderr = os.Stderr, os.Stderr
 		ownGroup(tw)
 		if err := tw.Start(); err != nil {
@@ -297,7 +300,7 @@ func devCmd(args []string) (code int) {
 	}
 	cancel()
 	if tw != nil {
-		killGroup(tw.Process)
+		killGroup(tw.Process, syscall.SIGTERM)
 		if err := <-exited; err != nil {
 			log.Error("tailwindcss failed", slog.String("error", err.Error()))
 			failed = true

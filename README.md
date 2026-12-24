@@ -38,6 +38,7 @@ Run every command from the site's module root through `go tool hgmx`; there is n
 
 `update` targets hgmx master, or hgmx's newest tag when `go.mod` declares `//hgmx:ring public`; see [hgmx: Ring](CONVENTIONS.md#hgmx-ring).
 `check` compares generated output to the tree without writing.
+`shot <path>` saves signed-in phone and desktop screenshots from a throwaway run of a private site; it needs Chromium and Postgres on PATH.
 Commit `credentials.json` even for zero-secret sites; see [credential wiring and live checks](CONVENTIONS.md#hgmx-credentials).
 Database tests need `initdb` and `pg_ctl` on PATH; see [Tests](CONVENTIONS.md#tests).
 

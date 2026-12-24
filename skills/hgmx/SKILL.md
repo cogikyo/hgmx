@@ -52,6 +52,8 @@ Under a `go.work` that includes a local hgmx, plain `go tool hgmx` runs that che
    A failed remote lookup makes the latest-version check warn and skip, so an offline pass does not prove currency.
 3. Use **`go tool hgmx dev`** while editing.
    Run `GOWORK=off go tool hgmx gen` and `GOWORK=off go tool hgmx fmt` to write generated and formatted files.
+   Run `go tool hgmx shot <path>` to save phone and desktop screenshots of a page, signed in as an owner with an empty database.
+   It prints the two file paths, or the reason it took none.
 4. Run **`GOWORK=off go tool hgmx check`** again before handing off.
    Report any failed or skipped check, including database tests skipped for missing local prerequisites.
    Native `--skip` makes check exit nonzero; it is not a substitute for platform generation or builds.

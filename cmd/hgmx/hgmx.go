@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/cogikyo/hgmx"
 	"github.com/spf13/cobra"
@@ -17,6 +20,9 @@ var logLevel string
 var (
 	paletteLua bool
 	skip       []string
+
+	shotOut     string
+	shotTimeout time.Duration
 )
 
 func main() {
@@ -34,6 +40,7 @@ func init() {
 	rootCmd.AddCommand(genCobraCmd)
 	rootCmd.AddCommand(fmtCobraCmd)
 	rootCmd.AddCommand(devCobraCmd)
+	rootCmd.AddCommand(shotCobraCmd)
 	rootCmd.AddCommand(checkCobraCmd)
 	rootCmd.AddCommand(bufCobraCmd)
 	rootCmd.AddCommand(updateCobraCmd)
@@ -52,6 +59,8 @@ func init() {
 	for _, c := range []*cobra.Command{genCobraCmd, checkCobraCmd} {
 		c.Flags().StringSliceVar(&skip, "skip", nil, "Native platforms to leave unchecked and ungenerated: android, ios")
 	}
+	shotCobraCmd.Flags().StringVarP(&shotOut, "out", "o", "", "Directory for phone.png and desktop.png; empty makes a temporary one")
+	shotCobraCmd.Flags().DurationVar(&shotTimeout, "timeout", time.Minute, "Longest the whole run may take, including the build")
 	paletteCobraCmd.Flags().BoolVar(&paletteLua, "lua", false, "Write a Lua table of hex shades to stdout instead of CSS")
 }
 
@@ -78,6 +87,23 @@ var devCobraCmd = &cobra.Command{
 	Short: "Regenerates on change and restarts the site",
 	Run: func(cmd *cobra.Command, args []string) {
 		os.Exit(devCmd(args))
+	},
+}
+
+var shotCobraCmd = &cobra.Command{
+	Use:   "shot <path> [-- site flags...]",
+	Short: "Saves signed-in phone and desktop screenshots of a page, using a throwaway database",
+	Args: func(cmd *cobra.Command, args []string) error {
+		if n := cmd.ArgsLenAtDash(); n != 1 && (n >= 0 || len(args) != 1) {
+			return errors.New("want one path, then any site flags after --")
+		}
+		if !strings.HasPrefix(args[0], "/") {
+			return errors.New("want a path that starts with /")
+		}
+		return nil
+	},
+	Run: func(cmd *cobra.Command, args []string) {
+		os.Exit(shotCmd(args[0], shotOut, shotTimeout, args[1:]))
 	},
 }
 
