@@ -666,7 +666,8 @@ Committed enum labels, a successful `up` or applied legacy steps survive a later
 ### Removing a Domain
 
 1. Delete its folder, its `Schema` registration and every other use of it, then deploy; `up` leaves its tables alone.
-2. A release later, once no binary needs them, drop its tables and enums with `DROP … IF EXISTS` in the app store's `init/pre`, which its `Schema.Init` must embed.
+2. A release later, once no binary needs them and kiln can't undo step 1, drop its tables and enums with `DROP … IF EXISTS` in the app store's `init/pre`, which its `Schema.Init` must embed.
+   - Kiln can't undo step 1 once `cogictl fleet wait` has succeeded and `cogictl kiln status <site>` says `tip is live`.
 
 ## Commands
 
