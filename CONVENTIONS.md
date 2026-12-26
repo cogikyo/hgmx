@@ -804,7 +804,7 @@ Report generation, native builds, live calls, device checks and store readiness 
 Each package's godoc lists its exact variables and fallbacks.
 
 - **`PGHOST`, `PGDATABASE`, `PGUSER`** and other libpq `PG*` settings configure Postgres; there is no URL variable.
-  - `pg.Open` opens a lazy pool; call `pg.Ping` to require connectivity at startup.
+  - `pg.Open` opens a lazy pool of up to 5 connections; call `pg.Ping` to require connectivity at startup.
 - **`OTEL_*`** configures OTLP HTTP/protobuf export; an unset endpoint disables export but keeps local logs.
 - **`HGMX_TRUSTED_PROXY`** is the IP or CIDR allowed to supply `CF-Connecting-IP`; invalid values stop startup.
 - **Credentials** read `$CREDENTIALS_DIRECTORY/<name>` first, then an `HGMX_*` fallback.

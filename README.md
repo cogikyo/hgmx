@@ -107,7 +107,7 @@ Before planning a store release, read [App Launch Requirements](CONVENTIONS.md#a
 - **`render`** buffers templ HTML with ETags and conditional requests.
 - **`telemetry`** exports OTLP/HTTP traces, logs and metrics from `OTEL_*` settings, with local logging and a browser beacon.
 - **`pg`** opens Postgres from `PG*` settings and supplies IDs, JSON, enums and query scopes; `pg/pgtest` supplies test databases.
-  - `pg.Open` stays lazy; use `pg.Ping(ctx, db)` to require connectivity at startup.
+  - `pg.Open` opens a lazy pool of up to 5 connections; use `pg.Ping(ctx, db)` to require connectivity at startup.
 - **`migrate`** applies GORM models and idempotent init SQL with an enum phase and a session lock, and refuses model changes to existing tables beyond additions.
 - **`auth`** provides passwordless accounts, origin-bound sessions and the native Connect API.
 - **`private`** tests that a private site's gate refuses signed-out requests outside its exemptions.
