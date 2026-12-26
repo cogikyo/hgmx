@@ -39,7 +39,8 @@ var unavailable = errors.New("Postgres unavailable")
 // Open creates a test database and non-superuser role, cleaned up with t.
 // Missing executables or a socket bind failure skip unless HGMX_PGTEST=require.
 // Other startup failures fail the test.
-// The per-user cluster lives in $TMPDIR/hgmx-pgtest-<uid> and stays running.
+// The per-user cluster lives in $TMPDIR/hgmx-pgtest-<uid>.
+// After at least 10 idle minutes, a watcher stops it and deletes its data.
 func Open(t testing.TB) *gorm.DB {
 	t.Helper()
 	s, err := cluster()
@@ -110,10 +111,13 @@ func start() (*server, error) {
 
 	data := filepath.Join(dir, "data")
 	if _, err := os.Stat(filepath.Join(data, "PG_VERSION")); errors.Is(err, fs.ErrNotExist) {
-		if err := initdb(dir, data); err != nil {
+		if err := initdb(data); err != nil {
 			return nil, err
 		}
 	} else if err != nil {
+		return nil, err
+	}
+	if err := startWatcher(dir); err != nil {
 		return nil, err
 	}
 	running := exec.Command("pg_ctl", "status", "-D", data).Run() == nil
@@ -167,11 +171,12 @@ func start() (*server, error) {
 	return &server{dir: dir, admin: admin, owner: owner, lease: lease}, nil
 }
 
-func reclaim(dir string, admin *sql.DB) error {
+func leases(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	names := make([]string, 0, len(entries))
 	for _, entry := range entries {
 		id, ok := strings.CutPrefix(entry.Name(), "lease-o")
 		if !ok || len(id) != 16 {
@@ -180,7 +185,18 @@ func reclaim(dir string, admin *sql.DB) error {
 		if _, err := strconv.ParseUint(id, 16, 64); err != nil {
 			continue
 		}
-		if err := reclaimOwner(admin, filepath.Join(dir, entry.Name()), "o"+id); err != nil {
+		names = append(names, entry.Name())
+	}
+	return names, nil
+}
+
+func reclaim(dir string, admin *sql.DB) error {
+	names, err := leases(dir)
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if err := reclaimOwner(admin, filepath.Join(dir, name), strings.TrimPrefix(name, "lease-")); err != nil {
 			return err
 		}
 	}
@@ -225,7 +241,7 @@ func reclaimOwner(admin *sql.DB, path, owner string) error {
 	return os.Remove(path)
 }
 
-func initdb(dir, data string) error {
+func initdb(data string) error {
 	tmp := data + ".tmp"
 	if err := os.RemoveAll(tmp); err != nil {
 		return err
@@ -233,7 +249,8 @@ func initdb(dir, data string) error {
 	if out, err := pgcluster.Initdb(tmp).CombinedOutput(); err != nil {
 		return fmt.Errorf("initdb: %v: %s", err, out)
 	}
-	if err := pgcluster.Configure(tmp, dir); err != nil {
+	// Postgres runs in data, so a relative socket path follows a moved cluster.
+	if err := pgcluster.Configure(tmp, ".."); err != nil {
 		return err
 	}
 	return os.Rename(tmp, data)

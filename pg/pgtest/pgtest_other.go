@@ -18,3 +18,5 @@ func tryLockFile(*os.File) (bool, error) {
 }
 
 func detach(*exec.Cmd) {}
+
+func startWatcher(string) error { return lockFile(nil) }

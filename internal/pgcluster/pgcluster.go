@@ -25,6 +25,6 @@ func Configure(data, dir string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Fprintf(conf, "listen_addresses = ''\nunix_socket_directories = '%s'\nfsync = off\n", strings.ReplaceAll(dir, "'", "''"))
+	_, err = fmt.Fprintf(conf, "listen_addresses = ''\nunix_socket_directories = '%s'\nfsync = off\ncheckpoint_timeout = 1d\n", strings.ReplaceAll(dir, "'", "''"))
 	return errors.Join(err, conf.Close())
 }
