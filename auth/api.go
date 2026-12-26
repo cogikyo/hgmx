@@ -135,6 +135,7 @@ func (p *API) edge(procedure string, next http.Handler) http.Handler {
 	access := p.access[procedure]
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
+		r.Body = http.MaxBytesReader(w, r.Body, readLimit)
 		h, ok := p.auth.host(r)
 		if !ok {
 			p.errors.Write(w, r, connect.NewError(connect.CodeNotFound, "unknown host"))
