@@ -471,6 +471,7 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 				misdirected(w)
 				return
 			}
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 			serve(w, r, h)
 		})
 	}
