@@ -240,7 +240,7 @@ func (a *Auth) finishPair(w http.ResponseWriter, r *http.Request, h *host) {
 	to := next(r.FormValue("next"))
 	refuse := func(err error) {
 		status, text := shown(err)
-		a.signinPage(w, r, h, status, to, "", text)
+		a.signinPage(w, r, h, status, to, text)
 	}
 	secret, ok := pairSecret(r)
 	if !ok {

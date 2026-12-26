@@ -424,32 +424,71 @@ func (a *Auth) redeem(ctx context.Context, r *http.Request, h *host, raw string)
 	return v, mailed, nil
 }
 
+func codeEmail(r *http.Request) (string, bool) {
+	k, err := r.Cookie(codeCookie)
+	if err != nil {
+		return "", false
+	}
+	b, err := base64.RawURLEncoding.Strict().DecodeString(k.Value)
+	if err != nil {
+		return "", false
+	}
+	return parseEmail(string(b))
+}
+
+func setCodeEmail(w http.ResponseWriter, email string) {
+	setCookie(w, codeCookie, base64.RawURLEncoding.EncodeToString([]byte(email)), codeLife)
+}
+
+func clearCodeEmail(w http.ResponseWriter) {
+	setCookie(w, codeCookie, "", -time.Second)
+}
+
+func keepCodeEmail(w http.ResponseWriter, r *http.Request, email string) {
+	if held, _ := codeEmail(r); held != email {
+		setCodeEmail(w, email)
+	}
+}
+
+func (a *Auth) showCode(w http.ResponseWriter, r *http.Request, h *host) {
+	if !h.mode.codes() {
+		http.NotFound(w, r)
+		return
+	}
+	q := r.URL.Query()
+	to := next(q.Get("next"))
+	email, ok := codeEmail(r)
+	if !ok {
+		toForm(w, r, signinPath, to, nil)
+		return
+	}
+	a.codePage(w, r, h, CodeView{Email: email, Next: to, Open: h.mode == Open, Problem: problemText(q.Get("problem"))})
+}
+
 func (a *Auth) sendCode(w http.ResponseWriter, r *http.Request, h *host) {
 	if !h.mode.codes() {
 		http.NotFound(w, r)
 		return
 	}
-	v := CodeView{Next: next(r.FormValue("next")), Open: h.mode == Open}
+	to := next(r.FormValue("next"))
 	email, ok := parseEmail(r.FormValue("email"))
 	if !ok {
-		status, text := shown(errBadEmail)
-		a.signinPage(w, r, h, status, v.Next, r.FormValue("email"), text)
+		toForm(w, r, signinPath, to, errBadEmail)
 		return
 	}
-	v.Email = email
 	if !h.sends.allow(clientip.From(r)) {
-		status, text := shown(errThrottled)
-		a.signinPage(w, r, h, status, v.Next, email, text)
+		toForm(w, r, signinPath, to, errThrottled)
 		return
 	}
 	err := a.issueCode(r.Context(), h, email, func(pin, ticket string) mail.Message {
-		return a.codeMail(r.Context(), email, pin, h.origin+"/auth/link?"+url.Values{"next": {v.Next}}.Encode()+"#"+ticket)
+		return a.codeMail(r.Context(), email, pin, h.origin+"/auth/link?"+url.Values{"next": {to}}.Encode()+"#"+ticket)
 	})
-	status := http.StatusOK
-	if err != nil {
-		status, v.Problem = shown(err)
+	if err == nil {
+		setCodeEmail(w, email)
+	} else {
+		keepCodeEmail(w, r, email)
 	}
-	a.codePage(w, r, h, status, v)
+	toForm(w, r, codePath, to, err)
 }
 
 func (a *Auth) verifyCode(w http.ResponseWriter, r *http.Request, h *host) {
@@ -457,18 +496,15 @@ func (a *Auth) verifyCode(w http.ResponseWriter, r *http.Request, h *host) {
 		http.NotFound(w, r)
 		return
 	}
-	v := CodeView{Next: next(r.FormValue("next")), Open: h.mode == Open}
+	to := next(r.FormValue("next"))
 	email, ok := parseEmail(r.FormValue("email"))
 	if !ok {
-		status, text := shown(errBadEmail)
-		a.signinPage(w, r, h, status, v.Next, "", text)
+		toForm(w, r, signinPath, to, errBadEmail)
 		return
 	}
-	v.Email = email
 	fail := func(err error) {
-		var status int
-		status, v.Problem = shown(err)
-		a.codePage(w, r, h, status, v)
+		keepCodeEmail(w, r, email)
+		toForm(w, r, codePath, to, err)
 	}
 	guess, ok := parseCode(r.FormValue("code"))
 	if !ok {
@@ -486,8 +522,9 @@ func (a *Auth) verifyCode(w http.ResponseWriter, r *http.Request, h *host) {
 	switch err := res.codeErr(); {
 	case err == nil:
 		remember(w, res.token, sessionLife)
-		http.Redirect(w, r, v.Next, http.StatusSeeOther)
+		http.Redirect(w, r, to, http.StatusSeeOther)
 	case errors.Is(err, errDenied):
+		clearCodeEmail(w)
 		a.forbid(w, r, h, res.user)
 	default:
 		fail(err)
@@ -506,6 +543,7 @@ func (a *Auth) redeemLink(w http.ResponseWriter, r *http.Request, h *host) {
 	switch v.verdict {
 	case accepted:
 	case denied:
+		clearCodeEmail(w)
 		a.forbid(w, r, h, v.user)
 		return
 	default:

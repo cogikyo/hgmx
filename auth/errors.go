@@ -116,6 +116,34 @@ func shown(err error) (int, string) {
 	return r.status, r.text
 }
 
+var problems = map[string]error{
+	"email":     errBadEmail,
+	"throttled": errThrottled,
+	"too-soon":  errTooSoon,
+	"malformed": errBadCode,
+	"wrong":     errWrongCode,
+	"expired":   errOldCode,
+	"exhausted": errExhausted,
+}
+
+func problemName(err error) string {
+	for name, e := range problems {
+		if errors.Is(err, e) {
+			return name
+		}
+	}
+	panic(err)
+}
+
+func problemText(name string) string {
+	err, ok := problems[name]
+	if !ok {
+		return ""
+	}
+	_, text := shown(err)
+	return text
+}
+
 func (r reason) rpc() *connect.Error {
 	e := connect.NewError(r.code, r.text)
 	if r.detail != nil {

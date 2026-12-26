@@ -297,7 +297,7 @@ func (a *Auth) googleSignin(w http.ResponseWriter, r *http.Request, h *host) {
 	to := next(r.FormValue("next"))
 	if !h.begins.allow(clientip.From(r)) {
 		status, text := shown(errThrottled)
-		a.signinPage(w, r, h, status, to, "", text)
+		a.signinPage(w, r, h, status, to, text)
 		return
 	}
 	a.startFlow(w, r, h, signin, nil, to)
@@ -321,12 +321,12 @@ func (a *Auth) googleLink(w http.ResponseWriter, r *http.Request, h *host) {
 func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 	f, ok := a.takeFlow(w, r, h)
 	if !ok {
-		a.signinPage(w, r, h, http.StatusBadRequest, accountPath, "", "Google sign-in took too long or started in another browser. Try again.")
+		a.signinPage(w, r, h, http.StatusBadRequest, accountPath, "Google sign-in took too long or started in another browser. Try again.")
 		return
 	}
 	fail := func(status int, msg string) {
 		if f.Intent == signin {
-			a.signinPage(w, r, h, status, f.Next, "", msg)
+			a.signinPage(w, r, h, status, f.Next, msg)
 			return
 		}
 		s, ok := a.signedIn(w, r, h, accountPath)

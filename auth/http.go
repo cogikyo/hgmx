@@ -27,7 +27,17 @@ func (a *Auth) signin(w http.ResponseWriter, r *http.Request, h *host) {
 	if reload(w, r, (&url.URL{Path: signinPath, RawQuery: r.URL.RawQuery}).String()) {
 		return
 	}
-	a.signinPage(w, r, h, http.StatusOK, next(r.URL.Query().Get("next")), "", "")
+	q := r.URL.Query()
+	a.signinPage(w, r, h, http.StatusOK, next(q.Get("next")), problemText(q.Get("problem")))
+}
+
+func toForm(w http.ResponseWriter, r *http.Request, path, next string, err error) {
+	q := url.Values{"next": {next}}
+	if err != nil {
+		q.Set("problem", problemName(err))
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	http.Redirect(w, r, path+"?"+q.Encode(), http.StatusSeeOther)
 }
 
 func toAccount(w http.ResponseWriter, r *http.Request) {

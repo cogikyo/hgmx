@@ -582,7 +582,7 @@ func TestTakenEmailChangeSparesOwnerCodes(t *testing.T) {
 	if _, err := createUser(a.db, victim); err != nil {
 		t.Fatal(err)
 	}
-	post := func(path, form string, cookie *http.Cookie) (int, string) {
+	post := func(path, form string, cookie *http.Cookie) (int, string, string) {
 		mux := http.NewServeMux()
 		a.Mount(mux)
 		r := httptest.NewRequest("POST", path, strings.NewReader(form))
@@ -593,7 +593,7 @@ func TestTakenEmailChangeSparesOwnerCodes(t *testing.T) {
 		}
 		w := httptest.NewRecorder()
 		mux.ServeHTTP(w, r)
-		return w.Code, w.Body.String()
+		return w.Code, w.Header().Get("Location"), w.Body.String()
 	}
 	shown := func(body string, re *regexp.Regexp) string {
 		if m := re.FindStringSubmatch(body); m != nil {
@@ -609,7 +609,7 @@ func TestTakenEmailChangeSparesOwnerCodes(t *testing.T) {
 		cookie := signedIn(t, a, apex, u.ID)
 		var seen []string
 		for range 3 {
-			status, body := post("/auth/account/email", url.Values{"email": {to}}.Encode(), cookie)
+			status, _, body := post("/auth/account/email", url.Values{"email": {to}}.Encode(), cookie)
 			got := fmt.Sprintf("%d notice=%q alert=%q", status, shown(body, shownNotice), shown(body, shownAlert))
 			seen = append(seen, strings.ReplaceAll(got, to, "TO"))
 		}
@@ -624,8 +624,8 @@ func TestTakenEmailChangeSparesOwnerCodes(t *testing.T) {
 		}
 	}
 	for _, to := range []string{victim, "free@example.com"} {
-		if status, _ := post("/auth/code", url.Values{"email": {to}}.Encode(), nil); status != http.StatusOK {
-			t.Errorf("sign-in code request for %s after the changes: status %d, want 200", to, status)
+		if status, loc, _ := post("/auth/code", url.Values{"email": {to}}.Encode(), nil); status != http.StatusSeeOther || loc != "/auth/code?next=%2Fauth%2Faccount" {
+			t.Errorf("sign-in code request for %s after the changes: status %d to %q, want 303 to the code page without a problem", to, status, loc)
 		}
 	}
 
@@ -651,7 +651,7 @@ func TestTakenEmailChangeSparesOwnerCodes(t *testing.T) {
 		t.Fatalf("no code in the mail to %s: %q", victim, m.Text)
 	}
 	form := url.Values{"email": {victim}, "code": {pin[1]}}.Encode()
-	if status, body := post("/auth/code/verify", form, nil); status != http.StatusSeeOther {
-		t.Errorf("owner's mailed code: status %d, alert %q; want 303", status, shown(body, shownAlert))
+	if status, loc, _ := post("/auth/code/verify", form, nil); status != http.StatusSeeOther || loc != accountPath {
+		t.Errorf("owner's mailed code: status %d to %q; want 303 to %s", status, loc, accountPath)
 	}
 }

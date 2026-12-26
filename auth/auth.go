@@ -292,6 +292,8 @@ type Auth struct {
 const (
 	prefix       = "/auth/"
 	signinPath   = prefix + "signin"
+	codePath     = prefix + "code"
+	verifyPath   = codePath + "/verify"
 	accountPath  = prefix + "account"
 	addPath      = accountPath + "/passkeys/new"
 	confirmPath  = prefix + "email"
@@ -477,8 +479,10 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	}
 	mux.Handle("GET "+assetsPath, a.assets)
 	handle("GET "+signinPath, a.signin)
-	handle("POST /auth/code", a.sendCode)
-	handle("POST /auth/code/verify", a.verifyCode)
+	handle("GET "+codePath, a.showCode)
+	handle("POST "+codePath, a.sendCode)
+	handle("GET "+verifyPath, a.showCode)
+	handle("POST "+verifyPath, a.verifyCode)
 	handle("POST /auth/passkey/begin", a.loginBegin)
 	handle("POST /auth/passkey/finish", a.loginFinish)
 	handle("GET /auth/link", a.showLink)

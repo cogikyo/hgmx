@@ -21,6 +21,7 @@ import (
 const (
 	sessionCookie  = "__Host-session"
 	ceremonyCookie = "__Host-ceremony"
+	codeCookie     = "__Host-code"
 )
 
 type session struct {
@@ -89,11 +90,13 @@ func setCookie(w http.ResponseWriter, name, value string, life time.Duration) {
 func remember(w http.ResponseWriter, token string, life time.Duration) {
 	w.Header().Set("Cache-Control", "no-store")
 	setCookie(w, sessionCookie, token, life)
+	clearCodeEmail(w)
 }
 
 func forget(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	setCookie(w, sessionCookie, "", -time.Second)
+	clearCodeEmail(w)
 }
 
 var cdnHeaders = [...]string{"CDN-Cache-Control", "Cloudflare-CDN-Cache-Control", "Surrogate-Control"}
@@ -237,7 +240,8 @@ func (a *Auth) renew(w http.ResponseWriter, r *http.Request, s session) bool {
 	if res.RowsAffected != 1 {
 		return false
 	}
-	remember(w, k.Value, life)
+	w.Header().Set("Cache-Control", "no-store")
+	setCookie(w, sessionCookie, k.Value, life)
 	return true
 }
 
