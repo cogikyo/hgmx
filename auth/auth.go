@@ -494,6 +494,7 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	}
 	handle("POST /auth/signout", a.signout)
 	handle("GET "+accountPath, a.account)
+	handle("GET "+accountPath+"/{rest...}", func(w http.ResponseWriter, r *http.Request, _ *host) { toAccount(w, r) })
 	handle("GET "+addPath, a.addPage)
 	handle("POST /auth/account/passkeys/begin", a.addBegin)
 	handle("POST /auth/account/passkeys/finish", a.addFinish)
