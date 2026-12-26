@@ -179,7 +179,7 @@ type Mode int
 const (
 	// Operator is the default: only passkeys, CLI sign-in links and, with Config.Pair, pairing.
 	Operator Mode = iota
-	// Invite adds emailed codes and links for existing users.
+	// Invite adds emailed codes and links for existing users that Host.Allow admits.
 	Invite
 	// Open creates users on code or link sign-in and allows account deletion.
 	Open

@@ -18,6 +18,7 @@ type Host struct {
 	Origin string
 	Mode   Mode
 	// Allow gates sign-in, CLI links, account changes, User and Require.
+	// On an Invite host it also decides which users are emailed codes.
 	// A nil Allow admits every user unless Owners is set.
 	Allow func(User) bool
 	// Owners admits these emails and reserves owner operations for them.

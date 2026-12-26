@@ -100,7 +100,7 @@ func throttled(q *gorm.DB, origin, purpose string) (bool, error) {
 
 func (a *Auth) issueCode(ctx context.Context, h *host, email string, compose func(pin, ticket string) mail.Message) error {
 	var pin, ticket string
-	var known bool
+	var u User
 	db := a.db.WithContext(ctx)
 	if err := a.sweep(db); err != nil {
 		return err
@@ -116,7 +116,8 @@ func (a *Auth) issueCode(ctx context.Context, h *host, email string, compose fun
 		if limited {
 			return errTooSoon
 		}
-		if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM auth_users WHERE email = ?)", email).Scan(&known).Error; err != nil {
+		// The join returns a row even for unknown addresses, so timing does not give them away.
+		if err := tx.Raw("SELECT "+userColumns+" FROM (SELECT) AS one LEFT JOIN auth_users ON email = ?", email).Scan(&u).Error; err != nil {
 			return err
 		}
 		d, err := rand.Int(rand.Reader, big.NewInt(1_000_000))
@@ -124,7 +125,7 @@ func (a *Auth) issueCode(ctx context.Context, h *host, email string, compose fun
 			return err
 		}
 		pin = fmt.Sprintf("%06d", d.Int64())
-		// Undelivered codes keep unknown addresses on the same rate-accounting path.
+		// Undelivered codes keep unknown and refused addresses on the same rate-accounting path.
 		c, err := newCode(tx, a.key, code{Origin: h.origin, Email: email, Purpose: signin}, pin, codeLife)
 		ticket = c.ID.String() + "." + mailSecret(a.key, c)
 		return err
@@ -132,9 +133,9 @@ func (a *Auth) issueCode(ctx context.Context, h *host, email string, compose fun
 	if err != nil {
 		return err
 	}
-	// Compose unconditionally so timing does not reveal whether the address exists.
+	// Compose unconditionally so timing does not reveal whether the address can sign in.
 	m := compose(pin, ticket)
-	if known || h.mode == Open {
+	if h.mode == Open || u.Email != "" && h.admits(u) {
 		a.notify(m)
 	}
 	return nil
