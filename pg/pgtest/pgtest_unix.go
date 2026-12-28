@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 	"time"
 )
@@ -26,8 +28,43 @@ func tryLockFile(f *os.File) (bool, error) {
 	return err == nil, err
 }
 
-func detach(cmd *exec.Cmd) {
+const launcher = "hgmx-pgtest-exec"
+const readyFD = 3
+
+func isolated(exe string, readyPipe *os.File, name string, args ...string) *exec.Cmd {
+	cmd := exec.Command(name, args...)
+	cmd.Args = append([]string{launcher, cmd.Path}, cmd.Args...)
+	cmd.Path = exe
+	cmd.ExtraFiles = []*os.File{readyPipe}
+	return cmd
+}
+
+func execHelper(path string, args []string) error {
+	dir, err := os.Open("/dev/fd")
+	if err != nil {
+		return err
+	}
+	names, err := dir.Readdirnames(-1)
+	dir.Close()
+	if err != nil {
+		return err
+	}
+	for _, name := range names {
+		if fd, err := strconv.Atoi(name); err == nil && fd > readyFD {
+			syscall.CloseOnExec(fd)
+		}
+	}
+	return &os.PathError{Op: "exec", Path: path, Err: syscall.Exec(path, args, os.Environ())}
+}
+
+func startPostgres(data, logfile string) ([]byte, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return nil, err
+	}
+	cmd := isolated(exe, nil, "pg_ctl", "start", "-w", "-s", "-D", data, "-l", logfile)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	return cmd.CombinedOutput()
 }
 
 const watcherEnv = "_HGMX_PGTEST_WATCHER"
@@ -49,14 +86,19 @@ func startWatcher(dir string) error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command("sh", "-c", `"$0" 3>&1 >/dev/null 2>"$1" &`, exe, path)
-	cmd.Env = append(cmd.Environ(), watcherEnv+"="+dir)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	pipe, err := cmd.StdoutPipe()
+	pipe, notify, err := os.Pipe()
 	if err != nil {
 		return err
 	}
-	if err := cmd.Start(); err != nil {
+	defer pipe.Close()
+	cmd := isolated(exe, notify, "sh", "-c", `"$0" 2>"$1" &`, exe, path)
+	cmd.Env = append(cmd.Environ(), watcherEnv+"="+dir)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	err = cmd.Start()
+	notify.Close()
+	if err != nil {
 		return err
 	}
 	var buf [len(ready)]byte
@@ -66,16 +108,22 @@ func startWatcher(dir string) error {
 	}
 	if err := errors.Join(err, cmd.Wait()); err != nil {
 		log, _ := os.ReadFile(path)
-		return fmt.Errorf("watcher failed to start: %w\n%s", err, log)
+		return fmt.Errorf("watcher failed to start: %w\n%s%s", err, stderr.String(), log)
 	}
 	return nil
 }
 
 func init() {
-	if dir := os.Getenv(watcherEnv); dir != "" {
+	code := 0
+	if len(os.Args) >= 3 && os.Args[0] == launcher {
+		fmt.Fprintln(os.Stderr, execHelper(os.Args[1], os.Args[2:]))
+		code = 1
+	} else if dir := os.Getenv(watcherEnv); dir != "" {
 		watch(dir)
-		os.Exit(0) // The watcher must exit before TestMain or any tests run.
+	} else {
+		return
 	}
+	os.Exit(code) // The watcher must exit before TestMain or any tests run.
 }
 
 func watch(dir string) {
@@ -97,7 +145,7 @@ func watch(dir string) {
 	if err != nil {
 		return
 	}
-	pipe := os.NewFile(3, "ready")
+	pipe := os.NewFile(readyFD, "ready")
 	pipe.WriteString(ready)
 	pipe.Close()
 	if !ok {

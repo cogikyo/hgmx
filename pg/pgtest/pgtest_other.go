@@ -5,7 +5,6 @@ package pgtest
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime"
 )
 
@@ -17,6 +16,6 @@ func tryLockFile(*os.File) (bool, error) {
 	return false, lockFile(nil)
 }
 
-func detach(*exec.Cmd) {}
+func startPostgres(string, string) ([]byte, error) { return nil, lockFile(nil) }
 
 func startWatcher(string) error { return lockFile(nil) }

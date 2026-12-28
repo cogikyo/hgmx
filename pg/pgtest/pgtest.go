@@ -138,9 +138,7 @@ func start() (*server, error) {
 		if err := os.WriteFile(logfile, nil, 0o600); err != nil {
 			return nil, err
 		}
-		cmd := exec.Command("pg_ctl", "start", "-w", "-s", "-D", data, "-l", logfile)
-		detach(cmd)
-		if out, err := cmd.CombinedOutput(); err != nil {
+		if out, err := startPostgres(data, logfile); err != nil {
 			startErr := fmt.Errorf("pg_ctl start: %v: %s (server log: %s)", err, out, logfile)
 			log, _ := os.ReadFile(logfile)
 			if strings.Contains(string(log), "could not bind Unix address") && strings.Contains(string(log), "could not create any Unix-domain sockets") {
