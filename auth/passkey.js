@@ -92,6 +92,28 @@ function show(el, err, inviteHash) {
   }
 }
 
+const moves = new WeakMap();
+
+function enable(button, focused) {
+  button.disabled = false;
+  const now = document.activeElement;
+  if (focused && (!now || now === document.body || now === button)) button.focus();
+}
+
+function settle(el) {
+  const problem = el.closest("[data-auth]")?.querySelector("[data-auth-problem]");
+  if (problem?.textContent) clearProblem(problem);
+}
+
+function move(button, focused, how, url) {
+  location[how](url);
+  settle(button);
+  moves.set(button, { how, url });
+  setTimeout(enable, 3000, button, focused);
+}
+
+const buttonFor = (input) => input.closest("[data-auth]")?.querySelector("[data-auth-passkey]");
+
 let autofill;
 
 async function scan() {
@@ -99,15 +121,18 @@ async function scan() {
   if (autofill?.input === input) return;
   autofill?.abort();
   autofill = undefined;
-  if (!input || !supported()) return;
+  if (!input || !supported() || moves.has(buttonFor(input))) return;
   const controller = new AbortController();
   controller.input = input;
   autofill = controller;
   try {
     if (!(await PublicKeyCredential.isConditionalMediationAvailable?.()) || controller.signal.aborted) return;
     await signIn("conditional", controller.signal);
-    const button = input.closest("[data-auth]")?.querySelector("[data-auth-passkey]");
-    location.assign(button?.dataset.next || "/");
+    const button = buttonFor(input);
+    const url = button?.dataset.next || "/";
+    location.assign(url);
+    settle(input);
+    if (button) moves.set(button, { how: "assign", url });
   } catch (err) {
     if (!controller.signal.aborted && err.name !== "NotAllowedError") show(input, err);
   } finally {
@@ -125,18 +150,23 @@ document.addEventListener("click", async (event) => {
   autofill?.abort();
   autofill = undefined;
   const focused = document.activeElement === button;
+  button.disabled = true;
+  const last = moves.get(button);
+  if (last) {
+    move(button, focused, last.how, last.url);
+    return;
+  }
   const action = button.dataset.authPasskey;
   const inviteHash = action === "invite" ? location.hash : undefined;
-  button.disabled = true;
   try {
     if (inviteHash !== undefined) {
       await register(inviteHash.slice(1));
-      location.replace(button.dataset.next);
+      move(button, focused, "replace", button.dataset.next);
       return;
     }
     if (action === "register") await register();
     else await signIn();
-    location.assign(button.dataset.next || "/");
+    move(button, focused, "assign", button.dataset.next || "/");
   } catch (err) {
     if (
       action === "register" &&
@@ -148,9 +178,7 @@ document.addEventListener("click", async (event) => {
       return;
     }
     show(button, err, inviteHash);
-    button.disabled = false;
-    const now = document.activeElement;
-    if (focused && (!now || now === document.body || now === button)) button.focus();
+    enable(button, focused);
     scan();
   }
 });

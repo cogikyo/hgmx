@@ -132,6 +132,8 @@
 // passkey.js sets data-auth-problem to "gone" for an HTTP 410 with a JSON "problem" message and "unsupported" for NotSupportedError.
 // An empty value means a retry can work.
 // After failure, focus returns to the button only if it had focus and no other control took it.
+// If the page is still open 3 seconds after a success, passkey.js enables the button again under the same focus rule.
+// Pressing it then only repeats the move to data-next.
 //
 // # Overriding a page
 //
