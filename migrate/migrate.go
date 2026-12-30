@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pressly/goose/v3"
+	"github.com/pressly/goose/v3/database"
 	"github.com/pressly/goose/v3/lock"
 	"gorm.io/gorm"
 
@@ -43,18 +44,34 @@ type Track struct {
 	Steps []Step
 }
 
-const usage = "usage: migrate up | down [track] | status"
+const usage = "usage: migrate up | down [track] | status | pending"
+
+// ErrPending means at least one declared migration step is not applied.
+var ErrPending = errors.New("pending migrations")
 
 var trackName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,46}$`)
 
-// Command runs up in track order, down by one step, or status for every track.
+// Command runs up, down, status or pending on step migrations.
+// All four require PGDATABASE if any track declares steps.
+//
+// Up runs in track order, down rolls back one step and status lists all tracks.
 // Down defaults to the unnamed site track; pass a name to target another.
-// With steps, PGDATABASE is required and one session lock covers the command.
+// With steps, these three commands take a session lock.
 // The pool needs two open connections, or three when running NoTx steps.
+//
+// Pending prints "none\n" if every declared step is applied.
+// If any is not, it prints nothing and returns an error wrapping [ErrPending].
+// Other failures also print nothing but return their own error.
+// With steps, it uses one read-only transaction without the session lock.
 //
 // Deprecated: Use [Run]; Command is removed in v0.10.0.
 func Command(ctx context.Context, db *gorm.DB, tracks []Track, args []string, out io.Writer) (retErr error) {
-	if len(args) == 0 || len(args) > 2 || (args[0] != "up" && args[0] != "down" && args[0] != "status") || (len(args) == 2 && args[0] != "down") {
+	if len(args) == 0 || len(args) > 2 || (len(args) == 2 && args[0] != "down") {
+		return cli.Usage(usage)
+	}
+	switch args[0] {
+	case "up", "down", "status", "pending":
+	default:
 		return cli.Usage(usage)
 	}
 	target := ""
@@ -89,6 +106,10 @@ func Command(ctx context.Context, db *gorm.DB, tracks []Track, args []string, ou
 		return cli.Usage("unknown track %q", target)
 	}
 	if count == 0 {
+		if args[0] == "pending" {
+			_, err := fmt.Fprintln(out, "none")
+			return err
+		}
 		if args[0] == "status" && len(tracks) > 0 {
 			for _, track := range tracks {
 				fmt.Fprintf(out, "%s\nno migrations\n", trackLabel(track.Name))
@@ -105,6 +126,13 @@ func Command(ctx context.Context, db *gorm.DB, tracks []Track, args []string, ou
 	}
 	conn, err := db.DB()
 	if err != nil {
+		return err
+	}
+	if args[0] == "pending" {
+		if err := checkPending(ctx, conn, tracks); err != nil {
+			return err
+		}
+		_, err := fmt.Fprintln(out, "none")
 		return err
 	}
 	if err := conn.PingContext(ctx); err != nil {
@@ -196,6 +224,51 @@ func Command(ctx context.Context, db *gorm.DB, tracks []Track, args []string, ou
 	return nil
 }
 
+func checkPending(ctx context.Context, conn *sql.DB, tracks []Track) (err error) {
+	tx, err := conn.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, tx.Rollback()) }()
+
+	for _, track := range tracks {
+		if len(track.Steps) == 0 {
+			continue
+		}
+		store, err := database.NewStore(database.DialectPostgres, track.table())
+		if err != nil {
+			return err
+		}
+		ext, ok := store.(database.StoreExtender)
+		if !ok {
+			return errors.New("goose Postgres store does not support TableExists")
+		}
+		exists, err := ext.TableExists(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			return ErrPending
+		}
+		rows, err := store.ListMigrations(ctx, tx)
+		if err != nil {
+			return err
+		}
+		applied := make(map[int64]bool, len(rows))
+		for _, row := range rows {
+			if _, seen := applied[row.Version]; !seen {
+				applied[row.Version] = row.IsApplied
+			}
+		}
+		for _, step := range track.Steps {
+			if !applied[step.Version] {
+				return ErrPending
+			}
+		}
+	}
+	return nil
+}
+
 func report(out io.Writer, steps []Step, rs []*goose.MigrationResult, err error) {
 	if pe, ok := errors.AsType[*goose.PartialError](err); ok {
 		rs = pe.Applied
@@ -212,11 +285,14 @@ func trackLabel(name string) string {
 	return "track " + name
 }
 
-func provider(db *gorm.DB, conn *sql.DB, track Track) (*goose.Provider, error) {
-	table := goose.DefaultTablename
-	if track.Name != "" {
-		table = "hgmx_" + track.Name + "_migrations"
+func (track Track) table() string {
+	if track.Name == "" {
+		return goose.DefaultTablename
 	}
+	return "hgmx_" + track.Name + "_migrations"
+}
+
+func provider(db *gorm.DB, conn *sql.DB, track Track) (*goose.Provider, error) {
 	steps := track.Steps
 	ms := make([]*goose.Migration, len(steps))
 	for i, s := range steps {
@@ -229,7 +305,7 @@ func provider(db *gorm.DB, conn *sql.DB, track Track) (*goose.Provider, error) {
 		ms[i] = goose.NewGoMigration(s.Version, run(db, s.NoTx, s.Up), run(db, s.NoTx, down))
 	}
 	return goose.NewProvider(goose.DialectPostgres, conn, nil,
-		goose.WithTableName(table),
+		goose.WithTableName(track.table()),
 		goose.WithDisableGlobalRegistry(true),
 		goose.WithGoMigrations(ms...),
 	)
