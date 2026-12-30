@@ -28,12 +28,13 @@ const (
 )
 
 type passkey struct {
-	ID         []byte
-	UserID     pg.ID                        `gorm:"not null;index:auth_passkeys_user"`
-	Name       string                       `gorm:"not null"`
-	Credential pg.JSON[webauthn.Credential] `gorm:"not null"`
-	Created    time.Time                    `gorm:"not null"`
-	Used       *time.Time
+	ID           []byte
+	UserID       pg.ID                        `gorm:"not null;index:auth_passkeys_user"`
+	Name         string                       `gorm:"not null"`
+	Credential   pg.JSON[webauthn.Credential] `gorm:"not null"`
+	Created      time.Time                    `gorm:"not null"`
+	Used         *time.Time
+	SharedHandle []byte
 }
 
 func (passkey) TableName() string { return "auth_passkeys" }
@@ -164,23 +165,36 @@ func (a *Auth) checkLogin(ctx context.Context, c caller, cer ceremony, fresh boo
 	}
 	var t string
 	err = a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var u *holder
+		u := &holder{site: a.name}
 		var load error
 		_, cred, err := a.verifier(c).ValidatePasskeyLogin(func(id, handle []byte) (webauthn.User, error) {
+			var k passkey
+			if load = tx.Select("user_id").Take(&k, "id = ?", id).Error; load != nil {
+				return nil, load
+			}
 			// Lock user before credential to avoid a cycle with account deletion.
 			// KEY SHARE permits passkey removal's NO KEY UPDATE user lock.
 			// Fill the username before KEY SHARE to avoid concurrent lock upgrades.
-			if load = claim(tx, "handle", handle); load != nil {
+			if load = claim(tx, k.UserID); load != nil {
 				return nil, load
 			}
-			if load = tx.Exec("SELECT 1 FROM auth_users WHERE handle = ? FOR KEY SHARE", handle).Error; load != nil {
+			if load = tx.Raw("SELECT "+userColumns+", handle FROM auth_users WHERE id = ? FOR KEY SHARE", k.UserID).Take(u).Error; load != nil {
 				return nil, load
 			}
-			if load = tx.Exec("SELECT 1 FROM auth_passkeys WHERE id = ? FOR NO KEY UPDATE", id).Error; load != nil {
+			if load = tx.Raw("SELECT * FROM auth_passkeys WHERE id = ? AND user_id = ? FOR NO KEY UPDATE", id, u.ID).Take(&k).Error; load != nil {
 				return nil, load
 			}
-			u, load = loadHolder(tx, a.name, "handle", handle)
-			return u, load
+			if k.SharedHandle != nil {
+				if c.app != nil || !a.sharedOwner(c.host, u.User) {
+					return nil, pg.ErrNotFound
+				}
+				u.Handle = k.SharedHandle
+			}
+			if !bytes.Equal(handle, u.Handle) {
+				return nil, pg.ErrNotFound
+			}
+			u.creds = []webauthn.Credential{k.Credential.V}
+			return u, nil
 		}, cer.Session.V, parsed)
 		if load != nil && !errors.Is(load, pg.ErrNotFound) {
 			return load
@@ -268,7 +282,7 @@ func (a *Auth) addPage(w http.ResponseWriter, r *http.Request, h *host) {
 }
 
 func (a *Auth) beginAdd(ctx context.Context, c caller, s session) (*protocol.CredentialCreation, string, error) {
-	u, err := loadHolder(a.db.WithContext(ctx), a.name, "id", s.user.ID)
+	u, err := a.registrationHolder(a.db.WithContext(ctx), s.user.ID)
 	if err != nil {
 		return nil, "", err
 	}
@@ -317,7 +331,7 @@ func (a *Auth) finishAdd(ctx context.Context, c caller, s session, cer ceremony,
 		return errUnverified
 	}
 	db := a.db.WithContext(ctx)
-	holder, err := loadHolder(db, a.name, "id", s.user.ID)
+	holder, err := a.registrationHolder(db, s.user.ID)
 	if err != nil {
 		return err
 	}
@@ -457,7 +471,7 @@ func (a *Auth) removePasskey(ctx context.Context, c caller, user pg.ID, id []byt
 		if err != nil {
 			return err
 		}
-		if compatible(k.Credential.V, a.rp) && n <= 1 {
+		if a.usable(c.host, u, k) && n <= 1 {
 			return errLast
 		}
 		name = k.Name
@@ -491,6 +505,15 @@ func (a *Auth) remove(w http.ResponseWriter, r *http.Request, h *host) {
 }
 
 func encodeID(id []byte) string { return base64.RawURLEncoding.EncodeToString(id) }
+
+func (a *Auth) sharedOwner(h *host, u User) bool {
+	_, found := unowned(a.hosts)
+	return !found && h.owners.has(u.Email)
+}
+
+func (a *Auth) usable(h *host, u User, k passkey) bool {
+	return (k.SharedHandle == nil || a.sharedOwner(h, u)) && compatible(k.Credential.V, a.rp)
+}
 
 func compatible(c webauthn.Credential, rp string) bool {
 	var obj protocol.AttestationObject

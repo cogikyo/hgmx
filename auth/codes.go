@@ -180,7 +180,7 @@ func admit(tx *gorm.DB, c caller, u User) (verified, error) {
 	if !c.host.admits(u) {
 		return verified{verdict: denied, user: u}, errDenied
 	}
-	if err := claim(tx, "id", u.ID); err != nil {
+	if err := claim(tx, u.ID); err != nil {
 		return v, err
 	}
 	if err := tx.Raw("SELECT EXISTS (SELECT 1 FROM auth_passkeys WHERE user_id = ?)", u.ID).Scan(&v.passkeys).Error; err != nil {

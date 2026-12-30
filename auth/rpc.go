@@ -130,8 +130,8 @@ func (a *Auth) protoAccount(ctx context.Context, c caller, s session) (*authv1.A
 		acc.Email = &u.Email
 	}
 	for _, k := range p.passkeys {
-		usable := compatible(k.Credential.V, a.rp)
-		key := &authv1.Passkey{Id: encodeID(k.ID), Name: k.Name, CreatedAt: timestamppb.New(k.Created), Usable: usable, Removable: !usable || p.methods > 1}
+		usable := a.usable(c.host, u, k)
+		key := &authv1.Passkey{Id: encodeID(k.ID), Name: k.Name, CreatedAt: timestamppb.New(k.Created), Usable: usable && k.SharedHandle == nil, Removable: !usable || p.methods > 1}
 		if k.Used != nil {
 			key.UsedAt = timestamppb.New(*k.Used)
 		}

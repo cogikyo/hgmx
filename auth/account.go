@@ -27,7 +27,7 @@ func (a *Auth) account(w http.ResponseWriter, r *http.Request, h *host) {
 
 func (a *Auth) methods(db *gorm.DB, h *host, u User) (int64, error) {
 	var keys []passkey
-	if err := db.Select("credential").Where("user_id = ?", u.ID).Find(&keys).Error; err != nil {
+	if err := db.Select("credential", "shared_handle").Where("user_id = ?", u.ID).Find(&keys).Error; err != nil {
 		return 0, err
 	}
 	n, err := identities(db, u.ID)
@@ -43,7 +43,7 @@ func identities(db *gorm.DB, user pg.ID) (int64, error) {
 func (a *Auth) tally(h *host, u User, keys []passkey, identities int64, google bool) int64 {
 	var total int64
 	for _, k := range keys {
-		if compatible(k.Credential.V, a.rp) {
+		if a.usable(h, u, k) {
 			total++
 		}
 	}
@@ -66,7 +66,7 @@ type profile struct {
 
 func (a *Auth) loadProfile(db *gorm.DB, h *host, u User) (profile, error) {
 	p := profile{user: u}
-	if err := db.Select("id", "name", "credential", "created", "used").Where("user_id = ?", u.ID).Order("created").Find(&p.passkeys).Error; err != nil {
+	if err := db.Where("user_id = ?", u.ID).Order("created").Find(&p.passkeys).Error; err != nil {
 		return p, err
 	}
 	n, err := identities(db, u.ID)
@@ -113,7 +113,7 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 	}
 	for _, k := range p.passkeys {
 		row := PasskeyRow{ID: encodeID(k.ID), Name: k.Name, Created: k.Created, Used: k.Used}
-		if compatible(k.Credential.V, a.rp) {
+		if a.usable(h, p.user, k) {
 			v.Passkeys = append(v.Passkeys, row)
 		} else {
 			v.Older = append(v.Older, row)

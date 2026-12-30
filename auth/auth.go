@@ -51,15 +51,18 @@
 // Google's email never becomes the user's email.
 //
 // In the site's CLI, call st.AuthCommand(ctx, cfg, args, out).
-// Pass the arguments after "auth"; [Command] does not need Host.Layout.
+// See [Command] for host and account selection.
 // Use "auth link [--origin URL] <who>" or "auth reset [--origin URL] <who>".
-// --origin selects a host and is required only with more than one host.
-// Who is an email or existing username; an unknown email creates a user.
 // Both print a secret, one-use sign-in link that expires in 30 minutes.
 // Opening it signs the browser in and lands on the add-passkey page.
 // Add the passkey within 10 minutes of opening the link.
 // After that, an account with no other browser sign-in method must run the link command again.
-// Reset unlinks Google and revokes passkeys, sessions, codes, links and approved pairings on all hosts.
+// Reset affects all hosts sharing this database. Other databases keep their keys.
+// It unlinks Google and revokes passkeys, sessions, codes, links and pairings.
+//
+// Use "auth bind|check|revoke --origin URL <owner-email>" for shared passkeys.
+// Bind adds a browser passkey from the same RP ID alongside local keys.
+// Revoke removes that copy and ends the owner's sessions in this database.
 //
 // # Enrollment and pairing
 //
@@ -95,7 +98,7 @@
 //
 // Usernames default to email; older accounts get one at their next sign-in.
 // A username contains @ only when it equals the user's own email, ignoring case.
-// Operator commands accept usernames even for users without an email.
+// Link and reset accept usernames even for users without an email.
 // Email changes need a mail queue and a link sent to the new address.
 // The change revokes codes and links for both addresses and notifies the old one.
 //

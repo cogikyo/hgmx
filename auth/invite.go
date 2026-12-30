@@ -127,7 +127,7 @@ func (a *Auth) invitation(db *gorm.DB, h *host, raw string) (code, error) {
 }
 
 func (a *Auth) invitee(db *gorm.DB, user pg.ID) (*holder, error) {
-	u, err := loadHolder(db, a.name, "id", user)
+	u, err := a.registrationHolder(db, user)
 	if errors.Is(err, pg.ErrNotFound) || err == nil && (u.Email != "" || len(u.creds) != 0) {
 		return nil, ErrInviteRefused
 	}

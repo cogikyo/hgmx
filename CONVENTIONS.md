@@ -400,6 +400,12 @@ The [auth package docs](https://pkg.go.dev/github.com/cogikyo/hgmx/auth#hdr-Enro
 - **A wrapper around `Site.Handler` is outside the gate:** a path it serves itself is public, and `private.Test` does not cover it.
 - **Gated responses never enter shared caches;** `auth.Require` documents the headers it rewrites.
 
+**Sites with the same WebAuthn RP ID can share an owner's browser passkey.**
+Use the site's [operator CLI](auth/cli.go) to bind a trusted registration to the local owner by email.
+Every configured host must use `auth.Operator` with `Owners`, and the owner must be listed on the target origin.
+Guests and native apps cannot use the shared registration.
+Each database keeps its own accounts, local keys and sessions, so resetting the source does not revoke copies elsewhere.
+
 **Pairing is standing trust.** Whoever holds the enroll requester's key or process, such as Lab's, can sign in to every site with `Config.Pair` on.
 A paired session cannot change passkeys, the email or the account, or approve other pairings.
 Turning `Pair` off refuses paired sessions while it stays off, and a later sweep deletes them; turning it back on restores any that remain.

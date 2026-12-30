@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -17,35 +18,54 @@ import (
 	"github.com/cogikyo/hgmx/pg"
 )
 
-const usage = "usage: auth link [--origin URL] <email|username> | auth reset [--origin URL] <email|username>"
+const usage = "usage: auth link|reset [--origin URL] <email|username> | auth bind|check|revoke --origin URL <owner-email>"
 
-// Command takes link|reset [--origin URL] <who>, without the "auth" prefix.
-// --origin is required only with more than one configured host.
-// Who is an email or an existing username; both print a secret, one-use, 30-minute sign-in link.
+// Command takes the arguments after "auth" and needs no [Host.Layout].
+//
+// Link and reset take an email or existing username.
+// They require --origin only with multiple hosts.
 // An unknown email creates a user; an unknown username is an error.
-// Links identify users by ID, so an email is not required.
-// Reset unlinks Google and revokes passkeys, sessions, codes and links on all hosts.
-// Host.Layout is not required.
+// Both print a secret, one-use, 30-minute link identifying the user by ID.
+// Reset first revokes keys, sessions, codes and links and unlinks Google.
+//
+// Bind, check and revoke require --origin and that host's owner email.
+// Every host must use [Operator] with [Host.Owners].
+// Bind and revoke read a trusted JSON registration from standard input.
+// Check writes JSON status to out even when the owner has no passkey.
 func Command(ctx context.Context, db *gorm.DB, c Config, args []string, out io.Writer) error {
-	if len(args) == 0 || args[0] != "link" && args[0] != "reset" {
+	if len(args) == 0 {
 		return cli.Usage(usage)
 	}
 	flags := flag.NewFlagSet("auth "+args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
-	raw := flags.String("origin", "", "host origin the link signs in to")
+	raw := flags.String("origin", "", "target host origin")
 	if err := flags.Parse(args[1:]); err != nil || flags.NArg() != 1 {
 		return cli.Usage(usage)
 	}
-	hosts, _, err := c.check()
-	if err != nil {
-		return err
-	}
-	h, err := target(hosts, *raw)
+	hosts, rp, err := c.check()
 	if err != nil {
 		return err
 	}
 	who := flags.Arg(0)
 	email, ok := parseEmail(who)
+	switch args[0] {
+	case "bind", "check", "revoke":
+		h := hosts[*raw]
+		if h == nil || !ok {
+			return cli.Usage(usage)
+		}
+		if _, found := unowned(hosts); found || !h.owners.has(email) {
+			return errors.New("auth: shared passkeys require an owner email and every host in Operator mode with Owners")
+		}
+		return bindingCommand(db.WithContext(ctx), args[0], email, rp, os.Stdin, out)
+	case "link", "reset":
+	default:
+		return cli.Usage(usage)
+	}
+	h, err := target(hosts, *raw)
+	if err != nil {
+		return err
+	}
 	var want *pg.ID
 	if !ok {
 		name := strings.TrimSpace(who)

@@ -75,6 +75,7 @@ var Track = migrate.Track{Name: "auth", Steps: []migrate.Step{
 	{Version: 4, Name: "hosts", Up: hostsUp, Down: hostsDown},
 	{Version: 5, Name: "apps", Up: appsUp, Down: appsDown},
 	{Version: 6, Name: "pairing", Up: pairingUp, Down: pairingDown},
+	{Version: 7, Name: "shared passkeys", Up: sharedUp},
 }}
 
 func accountsUp(_ context.Context, db *gorm.DB) error {
@@ -283,6 +284,10 @@ DELETE FROM auth_sessions WHERE paired IS NOT NULL;
 ALTER TABLE auth_sessions DROP COLUMN paired;
 DROP TABLE auth_grants;
 `).Error
+}
+
+func sharedUp(_ context.Context, db *gorm.DB) error {
+	return db.Exec("ALTER TABLE auth_passkeys ADD COLUMN shared_handle bytea").Error
 }
 
 // sweep runs outside address locks; SKIP LOCKED avoids waiting on active rows.

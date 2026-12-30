@@ -97,18 +97,18 @@ func createUser(tx *gorm.DB, email string) (User, error) {
 	return u, err
 }
 
-func claim(tx *gorm.DB, column string, v any) error {
-	return tx.Exec("UPDATE auth_users SET username = email WHERE "+column+" = ? AND username IS NULL AND email IS NOT NULL", v).Error
+func claim(tx *gorm.DB, user pg.ID) error {
+	return tx.Exec("UPDATE auth_users SET username = email WHERE id = ? AND username IS NULL AND email IS NOT NULL", user).Error
 }
 
 type holder struct {
 	User
 	site   string
-	handle []byte
+	Handle []byte
 	creds  []webauthn.Credential
 }
 
-func (h *holder) WebAuthnID() []byte                         { return h.handle }
+func (h *holder) WebAuthnID() []byte                         { return h.Handle }
 func (h *holder) WebAuthnDisplayName() string                { return h.WebAuthnName() }
 func (h *holder) WebAuthnCredentials() []webauthn.Credential { return h.creds }
 
@@ -119,19 +119,15 @@ func (h *holder) WebAuthnName() string {
 	return h.site
 }
 
-func loadHolder(db *gorm.DB, site, column string, v any) (*holder, error) {
-	var row struct {
-		User
-		Handle []byte
-	}
-	if err := db.Raw("SELECT "+userColumns+", handle FROM auth_users WHERE "+column+" = ?", v).Take(&row).Error; err != nil {
+func (a *Auth) registrationHolder(db *gorm.DB, user pg.ID) (*holder, error) {
+	h := &holder{site: a.name}
+	if err := db.Raw("SELECT "+userColumns+", handle FROM auth_users WHERE id = ?", user).Take(h).Error; err != nil {
 		return nil, err
 	}
 	var keys []passkey
-	if err := db.Where("user_id = ?", row.ID).Find(&keys).Error; err != nil {
+	if err := db.Where("user_id = ?", user).Find(&keys).Error; err != nil {
 		return nil, err
 	}
-	h := &holder{User: row.User, site: site, handle: row.Handle}
 	for _, k := range keys {
 		h.creds = append(h.creds, k.Credential.V)
 	}
