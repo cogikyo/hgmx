@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"time"
 
@@ -83,12 +82,13 @@ func New(addr string, h http.Handler, log *slog.Logger) *http.Server {
 	}
 }
 
-// Run binds synchronously, then serves until failure, shutdown, or ctx cancellation.
-// After a successful bind, it drains for up to 5 seconds before the hooks.
+// Run calls [Listen] synchronously with "http" and srv.Addr (default ":http").
+// It serves until failure, shutdown, or ctx cancellation.
+// After Listen succeeds, it drains for up to 5 seconds before the hooks.
 // On drain failure it closes connections; handlers may still outlive Run.
 // Closing their resources after Run returns can race those handlers.
 // The after hooks share a deadline 8 seconds after shutdown starts.
-// They run even if binding fails, with the full 8 seconds.
+// They run even if Listen fails, with the full 8 seconds.
 // Run returns all errors joined.
 func Run(ctx context.Context, srv *http.Server, after ...func(context.Context) error) error {
 	stop, err := serve(ctx, srv)
@@ -101,7 +101,7 @@ func Run(ctx context.Context, srv *http.Server, after ...func(context.Context) e
 }
 
 func serve(ctx context.Context, srv *http.Server) (stop time.Time, err error) {
-	ln, err := net.Listen("tcp", cmp.Or(srv.Addr, ":http"))
+	ln, err := Listen("http", cmp.Or(srv.Addr, ":http"))
 	if err != nil {
 		return time.Now(), err
 	}
