@@ -45,6 +45,10 @@ type App struct {
 	Background string
 	// Icon is a square PNG of at least 512 px per side.
 	Icon []byte
+	// Full draws the maskable and touch icons from the art edge to edge.
+	// Background shows only through transparent pixels.
+	// Keep anything important in the centred circle 80% as wide as the icon.
+	Full bool
 	// ShareTarget adds a share_target to the manifest; nil leaves it out.
 	ShareTarget *ShareTarget
 }
@@ -122,7 +126,11 @@ func New(a App) (*Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("webapp: share target: %w", err)
 	}
-	round, square := extent(src, bg)
+	maskFill, touchFill := 1.0, 1.0
+	if !a.Full {
+		round, square := extent(src, bg)
+		maskFill, touchFill = safeZone/round, touchBox/square
+	}
 
 	m := manifest{
 		ID:              "/",
@@ -136,12 +144,12 @@ func New(a App) (*Handler, error) {
 		BackgroundColor: a.Background,
 		ShareTarget:     share,
 	}
-	images := map[string]image.Image{"apple-touch-icon.png": inset(src, 180, bg, touchBox/square)}
+	images := map[string]image.Image{"apple-touch-icon.png": inset(src, 180, bg, touchFill)}
 	for _, size := range []int{192, 512} {
 		plain := fmt.Sprintf("icon-%d.png", size)
 		masked := fmt.Sprintf("maskable-%d.png", size)
 		images[plain] = scale(src, size)
-		images[masked] = inset(src, size, bg, safeZone/round)
+		images[masked] = inset(src, size, bg, maskFill)
 		dim := fmt.Sprintf("%dx%d", size, size)
 		m.Icons = append(m.Icons,
 			icon{Src: plain, Sizes: dim, Type: "image/png", Purpose: "any"},
