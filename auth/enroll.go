@@ -114,23 +114,30 @@ func (e *Enroll) parse(hosts map[string]*host) (*enrollment, error) {
 }
 
 type channel struct {
-	path  string
-	tag   string
-	extra []string
+	path string
+	tag  string
 }
 
 var (
 	enrollChannel = channel{path: enrollPath, tag: "hgmx/auth/enroll/v1"}
-	pairChannel   = channel{path: pairSignedPath, tag: "hgmx/auth/pair/v1", extra: []string{"grant", "code"}}
+	pairChannel   = channel{path: pairSignedPath, tag: "hgmx/auth/pair/v1"}
 )
 
-func (c channel) fields() []string {
-	return slices.Concat([]string{"verb", "email"}, c.extra, []string{"time", "nonce"})
+func (c channel) fields(verb string) []string {
+	fields := []string{"verb", "email"}
+	if c == pairChannel {
+		fields = append(fields, "grant", "code")
+		if verb == pairApproveForVerb {
+			fields = append(fields, "life")
+		}
+	}
+	return append(fields, "time", "nonce")
 }
 
 func (c channel) message(from, to string, f url.Values) []byte {
-	parts := []string{c.tag, f.Get("verb"), from, to}
-	for _, k := range c.fields()[1:] {
+	verb := f.Get("verb")
+	parts := []string{c.tag, verb, from, to}
+	for _, k := range c.fields(verb)[1:] {
 		parts = append(parts, f.Get(k))
 	}
 	return []byte(strings.Join(parts, "\x00"))
@@ -206,7 +213,7 @@ func (e *enrollment) read(w http.ResponseWriter, r *http.Request, h *host, c cha
 		return nil, nil, time.Time{}, fmt.Errorf("unreadable form: %w", err)
 	}
 	f := r.PostForm
-	for _, k := range append(c.fields(), "sig") {
+	for _, k := range append(c.fields(f.Get("verb")), "sig") {
 		if len(f[k]) != 1 {
 			return nil, nil, time.Time{}, fmt.Errorf("needs exactly one %s", k)
 		}

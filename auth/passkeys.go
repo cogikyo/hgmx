@@ -164,7 +164,7 @@ func (a *Auth) checkLogin(ctx context.Context, c caller, cer ceremony, fresh boo
 		return "", fmt.Errorf("%w: response from another origin", errSignin)
 	}
 	var t string
-	err = a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err = a.loginTx(ctx, c, func(tx *gorm.DB, c caller) error {
 		u := &holder{site: a.name}
 		var load error
 		_, cred, err := a.verifier(c).ValidatePasskeyLogin(func(id, handle []byte) (webauthn.User, error) {
@@ -422,8 +422,12 @@ func (a *Auth) renamePasskey(ctx context.Context, c caller, user pg.ID, id []byt
 		if _, err := hold(tx, user); err != nil {
 			return err
 		}
-		if _, err := a.live(tx, c, user); err != nil {
+		cur, err := a.live(tx, c, user)
+		if err != nil {
 			return err
+		}
+		if cur.paired {
+			return errRecent
 		}
 		res := tx.Model(&passkey{}).Where("id = ? AND user_id = ?", id, user).Update("name", name)
 		if res.Error == nil && res.RowsAffected == 0 {

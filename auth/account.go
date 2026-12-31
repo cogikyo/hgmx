@@ -85,7 +85,7 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 	if err != nil {
 		panic(err)
 	}
-	rows, err := a.sessions(db, h, s.user.ID)
+	rows, err := a.sessionRows(db, h, s)
 	if err != nil {
 		panic(err)
 	}
@@ -96,6 +96,8 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 		Email:      p.user.Email,
 		Mail:       a.mail != nil,
 		Next:       next(r.URL.Query().Get("next")),
+		Sessions:   rows,
+		Paired:     s.paired,
 		Recent:     s.recent(),
 		Google:     a.google != nil,
 		Linked:     linked,
@@ -107,9 +109,6 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 	}
 	if h.views.AddPage {
 		v.Add = addURL(v.Next)
-	}
-	for _, row := range rows {
-		v.Sessions = append(v.Sessions, SessionRow{ID: row.ID.String(), Device: a.device(row), Created: row.Created, Seen: row.Seen, Current: row.ID == s.id})
 	}
 	for _, k := range p.passkeys {
 		row := PasskeyRow{ID: encodeID(k.ID), Name: k.Name, Created: k.Created, Used: k.Used}
@@ -182,7 +181,7 @@ func (a *Auth) deleteAccount(w http.ResponseWriter, r *http.Request, h *host) {
 const flowsOf = "DELETE FROM auth_native_flows WHERE session_id IN (SELECT id FROM auth_sessions WHERE user_id = ?)"
 
 func (a *Auth) erase(ctx context.Context, c caller, s session) error {
-	err := a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := a.sessionTx(a.db.WithContext(ctx), func(tx *gorm.DB, ended *endings) error {
 		if err := lock(tx, s.user.Email); err != nil {
 			return err
 		}
@@ -209,7 +208,11 @@ func (a *Auth) erase(ctx context.Context, c caller, s session) error {
 				return err
 			}
 		}
-		return tx.Exec("DELETE FROM auth_users WHERE id = ?", u.ID).Error
+		res := tx.Exec("DELETE FROM auth_users WHERE id = ?", u.ID)
+		if res.Error == nil && res.RowsAffected == 1 {
+			ended.erased = u.ID
+		}
+		return res.Error
 	})
 	if errors.Is(err, pg.ErrForeignKey) {
 		return errOwned
@@ -243,6 +246,9 @@ func (a *Auth) saveUsername(ctx context.Context, c caller, s session, raw string
 		cur, err := a.live(tx, c, s.user.ID)
 		if err != nil {
 			return err
+		}
+		if cur.paired {
+			return errRecent
 		}
 		if cur.user.Email != s.user.Email {
 			return errChanged

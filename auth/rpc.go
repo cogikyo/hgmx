@@ -557,7 +557,7 @@ func (s *authService) RevokeOtherSessions(ctx context.Context, _ *authv1.RevokeO
 }
 
 func (s *authService) SignOut(ctx context.Context, _ *authv1.SignOutRequest) (*authv1.SignOutResponse, error) {
-	if err := end(s.a.db.WithContext(ctx), callOf(ctx).caller); err != nil {
+	if err := s.a.end(ctx, callOf(ctx).caller); err != nil {
 		return nil, fault(ctx, err)
 	}
 	return &authv1.SignOutResponse{}, nil

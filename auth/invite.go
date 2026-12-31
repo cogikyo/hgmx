@@ -199,7 +199,7 @@ func (a *Auth) inviteFinish(w http.ResponseWriter, r *http.Request, h *host) {
 		return
 	}
 	var t string
-	err = a.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+	err = a.loginTx(r.Context(), c, func(tx *gorm.DB, c caller) error {
 		inv, err := a.invitation(tx.Clauses(clause.Locking{Strength: "UPDATE"}), h, req.Token)
 		if err != nil {
 			return err

@@ -194,7 +194,7 @@ func admit(tx *gorm.DB, c caller, u User) (verified, error) {
 
 func (a *Auth) checkCode(ctx context.Context, k caller, email, guess string) (verified, error) {
 	var v verified
-	err := a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := a.loginTx(ctx, k, func(tx *gorm.DB, k caller) error {
 		if err := lock(tx, email); err != nil {
 			return err
 		}
@@ -388,7 +388,7 @@ func (a *Auth) redeem(ctx context.Context, r *http.Request, h *host, raw string)
 	if !mailed && (c.Purpose != link || c.UserID == nil) || !a.opens(h, c, secret, time.Now()) {
 		return v, mailed, nil
 	}
-	err := db.Transaction(func(tx *gorm.DB) error {
+	err := a.loginTx(ctx, browser(r, h), func(tx *gorm.DB, k caller) error {
 		if err := lock(tx, c.Email); err != nil {
 			return err
 		}
@@ -404,9 +404,9 @@ func (a *Auth) redeem(ctx context.Context, r *http.Request, h *host, raw string)
 			return err
 		}
 		if mailed {
-			v, err = enter(tx, browser(r, h), c.Email)
+			v, err = enter(tx, k, c.Email)
 		} else {
-			v, err = admit(tx, browser(r, h), u)
+			v, err = admit(tx, k, u)
 		}
 		return err
 	})

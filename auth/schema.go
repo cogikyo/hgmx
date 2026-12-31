@@ -76,6 +76,7 @@ var Track = migrate.Track{Name: "auth", Steps: []migrate.Step{
 	{Version: 5, Name: "apps", Up: appsUp, Down: appsDown},
 	{Version: 6, Name: "pairing", Up: pairingUp, Down: pairingDown},
 	{Version: 7, Name: "shared passkeys", Up: sharedUp},
+	{Version: 8, Name: "timed pairing", Up: timedUp, Down: timedDown},
 }}
 
 func accountsUp(_ context.Context, db *gorm.DB) error {
@@ -290,6 +291,19 @@ func sharedUp(_ context.Context, db *gorm.DB) error {
 	return db.Exec("ALTER TABLE auth_passkeys ADD COLUMN shared_handle bytea").Error
 }
 
+func timedUp(_ context.Context, db *gorm.DB) error {
+	return db.Exec("ALTER TABLE auth_grants ADD COLUMN session_life bigint").Error
+}
+
+func timedDown(_ context.Context, db *gorm.DB) error {
+	return db.Exec(`
+LOCK TABLE auth_grants IN ACCESS EXCLUSIVE MODE;
+DELETE FROM auth_grants WHERE session_life IS NOT NULL;
+DELETE FROM auth_sessions WHERE paired IS NOT NULL AND expires < created + interval '720 hours';
+ALTER TABLE auth_grants DROP COLUMN session_life;
+`).Error
+}
+
 // sweep runs outside address locks; SKIP LOCKED avoids waiting on active rows.
 func sweep(db *gorm.DB, library string) error {
 	now := time.Now()
@@ -315,5 +329,7 @@ func (a *Auth) sweep(db *gorm.DB) error {
 	if err := sweep(db, a.library); err != nil {
 		return err
 	}
-	return db.Exec("DELETE FROM auth_sessions WHERE id IN (SELECT id FROM auth_sessions WHERE NOT (?) FOR UPDATE SKIP LOCKED)", a.alive(time.Now())).Error
+	return a.sessionTx(db, func(tx *gorm.DB, ended *endings) error {
+		return ended.remove(tx, "id IN (SELECT id FROM auth_sessions WHERE NOT (?) FOR UPDATE SKIP LOCKED)", a.alive(time.Now()))
+	})
 }

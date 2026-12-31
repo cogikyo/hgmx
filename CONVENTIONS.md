@@ -406,10 +406,20 @@ Every configured host must use `auth.Operator` with `Owners`, and the owner must
 Guests and native apps cannot use the shared registration.
 Each database keeps its own accounts, local keys and sessions, so resetting the source does not revoke copies elsewhere.
 
-**Pairing is standing trust.** Whoever holds the enroll requester's key or process, such as Lab's, can sign in to every site with `Config.Pair` on.
-A paired session cannot change passkeys, the email or the account, or approve other pairings.
+**Pairing is standing trust.** Whoever holds the enroll requester's key or process can sign in to every site with `Config.Pair` on.
+`ApprovePair` gives the browser up to 30 days from sign-in.
+`ApprovePairFor` takes 1 minute to 30 days, rounded down to whole seconds.
+A paired session never renews and can sign out only itself.
+It cannot edit the account or its passkeys, invite guests or approve other pairings.
 Turning `Pair` off refuses paired sessions while it stays off, and a later sweep deletes them; turning it back on restores any that remain.
-End one paired session by signing it out under **Sessions** on the account page.
+
+End a pairing from another device under **Sessions** on the account page or with `Auth.RevokeSession`.
+Use `Auth.SessionContext` for live streams and defer its stop call.
+It stops the stream at the paired session's deadline or when this `Auth` deletes the session.
+Deletes in other processes and later refusals by `Host.Allow` or `GuestAccess.Allow` do not cancel it.
+
+**Revoke paired sessions before rolling back to a version without timed pairing.**
+With `Rolling` on, the old version can revive a short pairing up to 30 days after sign-in.
 
 **Test the gate with [`private.Test`](private/private.go)**, building auth with `auth.New(nil, nil, cfg)`.
 Pass the handler `Site.Handler` returns, the gate, the host's origin and every exempt pattern, which must match `g.Patterns()`.

@@ -124,40 +124,35 @@ templ Account(v AccountView, zone *time.Location) {
 	}
 	<section id="profile" tabindex="-1">
 		<h2>Profile</h2>
-		<details>
-			<summary>
-				<span>
-					if v.Username != "" {
-						{ v.Username }
-					} else {
-						{ v.Email }
-					}
-					if v.Username != "" && v.Email != "" && v.Username != v.Email {
-						<span class="auth-note" data-ui="note">{ v.Email }</span>
-					}
-				</span>
-				<span>Edit</span>
-			</summary>
-			<form method="post" action="/auth/account/username">
-				<div class="auth-field" data-ui="field">
-					<label for="auth-username">Username</label>
-					<input id="auth-username" name="username" value={ v.Username } maxlength="254" autocomplete="nickname" aria-describedby="auth-username-help" required/>
-				</div>
-				<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Save</button>
-			</form>
-			<p id="auth-username-help" class="auth-note" data-ui="note">Use your account email or 1–64 letters (A–Z), digits, dots, dashes or underscores.</p>
-			if v.Mail && v.Recent {
-				<form method="post" action="/auth/account/email">
-					<label class="auth-field" data-ui="field">
-						<span>New email</span>
-						<input type="email" name="email" autocomplete="email" required/>
-					</label>
-					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Send confirmation link</button>
+		if v.Paired {
+			<div>@profileName(v)</div>
+		} else {
+			<details>
+				<summary>
+					@profileName(v)
+					<span>Edit</span>
+				</summary>
+				<form method="post" action="/auth/account/username">
+					<div class="auth-field" data-ui="field">
+						<label for="auth-username">Username</label>
+						<input id="auth-username" name="username" value={ v.Username } maxlength="254" autocomplete="nickname" aria-describedby="auth-username-help" required/>
+					</div>
+					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Save</button>
 				</form>
-			} else if v.Mail {
-				@reauth("to change your email", accountPath, v.LinkOnly)
-			}
-		</details>
+				<p id="auth-username-help" class="auth-note" data-ui="note">Use your account email or 1–64 letters (A–Z), digits, dots, dashes or underscores.</p>
+				if v.Mail && v.Recent {
+					<form method="post" action="/auth/account/email">
+						<label class="auth-field" data-ui="field">
+							<span>New email</span>
+							<input type="email" name="email" autocomplete="email" required/>
+						</label>
+						<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Send confirmation link</button>
+					</form>
+				} else if v.Mail {
+					@reauth("to change your email", accountPath, v.LinkOnly)
+				}
+			</details>
+		}
 	</section>
 	<section id="passkeys" tabindex="-1">
 		<h2>Passkeys</h2>
@@ -173,13 +168,15 @@ templ Account(v AccountView, zone *time.Location) {
 								<span>{ k.Name }</span>
 								<span class="auth-note" data-ui="note">{ used(k.Used, zone) }</span>
 							</summary>
-							<form method="post" action={ "/auth/account/passkeys/" + k.ID + "/rename" }>
-								<label class="auth-field" data-ui="field">
-									<span>Name</span>
-									<input name="name" value={ k.Name } maxlength="64" required/>
-								</label>
-								<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Rename</button>
-							</form>
+							if !v.Paired {
+								<form method="post" action={ "/auth/account/passkeys/" + k.ID + "/rename" }>
+									<label class="auth-field" data-ui="field">
+										<span>Name</span>
+										<input name="name" value={ k.Name } maxlength="64" required/>
+									</label>
+									<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Rename</button>
+								</form>
+							}
 							<div data-ui="row">
 								<p class="auth-note" data-ui="note">Added { date(k.Created, zone) }</p>
 								if v.Recent && !v.KeepLast {
@@ -289,16 +286,18 @@ templ Account(v AccountView, zone *time.Location) {
 								</summary>
 								<div data-ui="row">
 									<p class="auth-note" data-ui="note">Signed in { signedIn }</p>
-									<form method="post" action={ "/auth/account/sessions/" + d.ID + "/revoke" }>
-										<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary" aria-label={ "Sign out " + d.Device + " signed in " + signedIn }>Sign out</button>
-									</form>
+									if !v.Paired {
+										<form method="post" action={ "/auth/account/sessions/" + d.ID + "/revoke" }>
+											<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary" aria-label={ "Sign out " + d.Device + " signed in " + signedIn }>Sign out</button>
+										</form>
+									}
 								</div>
 							</details>
 						</li>
 					}
 				}
 			</ul>
-			if len(v.Sessions) > 2 {
+			if !v.Paired && len(v.Sessions) > 2 {
 				<form method="post" action="/auth/account/signout-others">
 					<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Sign out other sessions</button>
 				</form>
@@ -323,6 +322,19 @@ templ Account(v AccountView, zone *time.Location) {
 			</div>
 		</section>
 	}
+}
+
+templ profileName(v AccountView) {
+	<span>
+		if v.Username != "" {
+			{ v.Username }
+		} else {
+			{ v.Email }
+		}
+		if v.Username != "" && v.Email != "" && v.Username != v.Email {
+			<span class="auth-note" data-ui="note">{ v.Email }</span>
+		}
+	</span>
 }
 
 templ removePasskey(k PasskeyRow) {

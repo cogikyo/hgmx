@@ -31,8 +31,9 @@ const (
 	pairCookie     = "__Host-pair"
 	pairLife       = 5 * time.Minute
 
-	pairShowVerb    = "pair-show"
-	pairApproveVerb = "pair-approve"
+	pairShowVerb       = "pair-show"
+	pairApproveVerb    = "pair-approve"
+	pairApproveForVerb = "pair-approve-for"
 
 	pairDigits = 4
 	livePerIP  = 3
@@ -56,19 +57,27 @@ var (
 )
 
 type grantTable struct {
-	ID         pg.ID
-	Origin     string             `gorm:"not null"`
-	SecretHash []byte             `gorm:"not null;unique"`
-	Code       string             `gorm:"not null"`
-	Decoys     pg.JSON[[2]string] `gorm:"not null"`
-	Device     string             `gorm:"not null"`
-	IP         string             `gorm:"not null"`
-	Created    time.Time          `gorm:"not null"`
-	Expires    time.Time          `gorm:"not null"`
-	UserID     *pg.ID
+	ID          pg.ID
+	Origin      string             `gorm:"not null"`
+	SecretHash  []byte             `gorm:"not null;unique"`
+	Code        string             `gorm:"not null"`
+	Decoys      pg.JSON[[2]string] `gorm:"not null"`
+	Device      string             `gorm:"not null"`
+	IP          string             `gorm:"not null"`
+	Created     time.Time          `gorm:"not null"`
+	Expires     time.Time          `gorm:"not null"`
+	UserID      *pg.ID
+	SessionLife *time.Duration
 }
 
 func (grantTable) TableName() string { return "auth_grants" }
+
+func (g grantTable) life() time.Duration {
+	if g.SessionLife == nil {
+		return pairedLife
+	}
+	return min(*g.SessionLife, pairedLife)
+}
 
 var deviceNames = []struct{ marker, name string }{
 	{"Tesla/", "Tesla"},
@@ -247,7 +256,7 @@ func (a *Auth) finishPair(w http.ResponseWriter, r *http.Request, h *host) {
 		refuse(ErrPairGone)
 		return
 	}
-	v, device, err := a.redeemPair(r.Context(), r, h, secret)
+	v, g, err := a.redeemPair(r.Context(), r, h, secret)
 	if err != nil {
 		panic(err)
 	}
@@ -260,13 +269,13 @@ func (a *Auth) finishPair(w http.ResponseWriter, r *http.Request, h *host) {
 		refuse(ErrPairGone)
 		return
 	}
-	slog.InfoContext(r.Context(), "auth: pairing redeemed", "origin", h.origin, "email", v.user.Email, "user", v.user.ID, "device", device)
+	slog.InfoContext(r.Context(), "auth: pairing redeemed", "origin", h.origin, "email", v.user.Email, "user", v.user.ID, "device", g.Device)
 	setPairCookie(w, "", -time.Second)
-	remember(w, v.token, pairedLife)
+	remember(w, v.token, g.life())
 	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
-func (a *Auth) redeemPair(ctx context.Context, r *http.Request, h *host, secret string) (verified, string, error) {
+func (a *Auth) redeemPair(ctx context.Context, r *http.Request, h *host, secret string) (verified, grantTable, error) {
 	v := verified{verdict: stale}
 	db := a.db.WithContext(ctx)
 	var g struct {
@@ -276,10 +285,10 @@ func (a *Auth) redeemPair(ctx context.Context, r *http.Request, h *host, secret 
 	res := db.Raw(`SELECT g.user_id, coalesce(u.email, '') AS email FROM auth_grants g JOIN auth_users u ON u.id = g.user_id
 WHERE g.secret_hash = ? AND g.origin = ? AND g.expires > ?`, hash(secret), h.origin, time.Now()).Scan(&g)
 	if res.Error != nil || res.RowsAffected == 0 {
-		return v, "", res.Error
+		return v, grantTable{}, res.Error
 	}
-	var device string
-	err := db.Transaction(func(tx *gorm.DB) error {
+	var grant grantTable
+	err := a.loginTx(ctx, browser(r, h), func(tx *gorm.DB, c caller) error {
 		if err := lock(tx, g.Email); err != nil {
 			return err
 		}
@@ -287,26 +296,23 @@ WHERE g.secret_hash = ? AND g.origin = ? AND g.expires > ?`, hash(secret), h.ori
 		if err != nil {
 			return err
 		}
-		var row struct{ Device string }
-		res := tx.Raw("DELETE FROM auth_grants WHERE secret_hash = ? AND origin = ? AND user_id = ? AND expires > ? RETURNING device",
-			hash(secret), h.origin, u.ID, time.Now()).Scan(&row)
+		res := tx.Raw("DELETE FROM auth_grants WHERE secret_hash = ? AND origin = ? AND user_id = ? AND expires > ? RETURNING device, session_life",
+			hash(secret), h.origin, u.ID, time.Now()).Scan(&grant)
 		if res.Error != nil || res.RowsAffected == 0 {
 			return res.Error
 		}
-		device = row.Device
-		c := browser(r, h)
-		c.paired = &device
+		c.paired = &grant
 		v, err = admit(tx, c, u)
 		return err
 	})
 	if errors.Is(err, pg.ErrNotFound) {
-		return verified{verdict: stale}, "", nil
+		return verified{verdict: stale}, grantTable{}, nil
 	}
-	return v, device, admitted(err)
+	return v, grant, admitted(err)
 }
 
 // approve sets the grant's user when code is the real one and deletes the grant on a decoy.
-func (a *Auth) approve(ctx context.Context, h *host, email string, id pg.ID, code, by string) error {
+func (a *Auth) approve(ctx context.Context, h *host, email string, id pg.ID, code, by string, life *time.Duration) error {
 	if !h.owners.has(email) {
 		return errDenied
 	}
@@ -338,8 +344,8 @@ func (a *Auth) approve(ctx context.Context, h *host, email string, id pg.ID, cod
 			return errDenied
 		}
 		var row struct{ Device string }
-		res = tx.Raw("UPDATE auth_grants SET user_id = ? WHERE id = ? AND origin = ? AND code = ? AND user_id IS NULL AND expires > ? RETURNING device",
-			u.ID, id, h.origin, code, now).Scan(&row)
+		res = tx.Raw("UPDATE auth_grants SET user_id = ?, session_life = ? WHERE id = ? AND origin = ? AND code = ? AND user_id IS NULL AND expires > ? RETURNING device",
+			u.ID, life, id, h.origin, code, now).Scan(&row)
 		if res.Error == nil && res.RowsAffected == 0 {
 			return ErrPairGone
 		}
@@ -400,6 +406,7 @@ func (a *Auth) pairing(ctx context.Context, h *host, email string, id pg.ID) (Pa
 type pairCall struct {
 	verb, email, code string
 	grant             pg.ID
+	life              *time.Duration
 }
 
 func (e *enrollment) pairCheck(w http.ResponseWriter, r *http.Request, h *host) (pairCall, error) {
@@ -411,15 +418,26 @@ func (e *enrollment) pairCheck(w http.ResponseWriter, r *http.Request, h *host) 
 	var ok bool
 	c.grant, ok = parseGrant(f.Get("grant"))
 	switch {
-	case c.verb != pairShowVerb && c.verb != pairApproveVerb:
+	case c.verb != pairShowVerb && c.verb != pairApproveVerb && c.verb != pairApproveForVerb:
 		return c, fmt.Errorf("unknown verb %q", c.verb)
 	case !ok:
 		return c, errors.New("malformed grant")
 	case c.verb == pairShowVerb && c.code != "":
 		return c, errors.New("pair-show carries a code")
-	case c.verb == pairApproveVerb && !pairCode.MatchString(c.code):
+	case c.verb == pairShowVerb:
+		return c, nil
+	case !pairCode.MatchString(c.code):
 		return c, errors.New("malformed code")
-	case c.verb == pairApproveVerb && !e.first(msg, signed):
+	}
+	if c.verb == pairApproveForVerb {
+		raw := f.Get("life")
+		seconds, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || strconv.FormatInt(seconds, 10) != raw || seconds < int64(time.Minute/time.Second) || seconds > int64(pairedLife/time.Second) {
+			return c, errors.New("invalid session lifetime")
+		}
+		c.life = new(time.Duration(seconds) * time.Second)
+	}
+	if !e.first(msg, signed) {
 		return c, errors.New("replayed or stale pair-approve")
 	}
 	return c, nil
@@ -443,7 +461,7 @@ func (a *Auth) pairRequest(w http.ResponseWriter, r *http.Request, h *host) {
 	if c.verb == pairShowVerb {
 		reply, err = a.pairing(ctx, h, c.email, c.grant)
 	} else {
-		err = a.approve(ctx, h, c.email, c.grant, c.code, a.enroll.origin)
+		err = a.approve(ctx, h, c.email, c.grant, c.code, a.enroll.origin, c.life)
 	}
 	switch {
 	case errors.Is(err, errDenied):
@@ -488,6 +506,27 @@ func (a *Auth) ShowPair(ctx context.Context, by Approver, grant string) (Pairing
 // ApprovePair approves a grant on by's own site in process when code is the browser's code.
 // It returns [ErrPairCode] after deleting the grant when code is a decoy, and [ErrPairGone] when the grant is not waiting.
 func (a *Auth) ApprovePair(ctx context.Context, by Approver, grant, code string) error {
+	return a.approvePair(ctx, by, grant, code, nil)
+}
+
+func pairDuration(life time.Duration) (*time.Duration, error) {
+	if life < time.Minute || life > pairedLife {
+		return nil, errors.New("auth: paired sessions must last between 1 minute and 30 days")
+	}
+	return new(life.Truncate(time.Second)), nil
+}
+
+// ApprovePairFor is [Auth.ApprovePair] with a limit of 1 minute to 30 days.
+// The limit rounds down to whole seconds and starts at sign-in.
+func (a *Auth) ApprovePairFor(ctx context.Context, by Approver, grant, code string, life time.Duration) error {
+	d, err := pairDuration(life)
+	if err != nil {
+		return err
+	}
+	return a.approvePair(ctx, by, grant, code, d)
+}
+
+func (a *Auth) approvePair(ctx context.Context, by Approver, grant, code string, life *time.Duration) error {
 	h, id, err := a.own(by, grant)
 	if err != nil {
 		return err
@@ -495,7 +534,7 @@ func (a *Auth) ApprovePair(ctx context.Context, by Approver, grant, code string)
 	if !pairCode.MatchString(code) {
 		return errNotCode
 	}
-	return a.approve(ctx, h, by.email, id, code, "self")
+	return a.approve(ctx, h, by.email, id, code, "self", life)
 }
 
 func (a *Auth) own(by Approver, grant string) (*host, pg.ID, error) {
@@ -543,6 +582,21 @@ func (e *Enroller) ShowPair(ctx context.Context, by Approver, site, grant string
 // It returns [ErrPairCode] when code was a decoy, and [ErrPairGone] when the grant is not waiting.
 // The site can also answer with [ErrPairOff] or [ErrPairRefused].
 func (e *Enroller) ApprovePair(ctx context.Context, by Approver, site, grant, code string) error {
+	return e.approvePair(ctx, by, site, grant, code, nil)
+}
+
+// ApprovePairFor is [Enroller.ApprovePair] with a limit of 1 minute to 30 days.
+// The limit rounds down to whole seconds and starts at sign-in.
+// A site with pairing but no timed approvals returns [ErrPairRefused].
+func (e *Enroller) ApprovePairFor(ctx context.Context, by Approver, site, grant, code string, life time.Duration) error {
+	d, err := pairDuration(life)
+	if err != nil {
+		return err
+	}
+	return e.approvePair(ctx, by, site, grant, code, d)
+}
+
+func (e *Enroller) approvePair(ctx context.Context, by Approver, site, grant, code string, life *time.Duration) error {
 	if err := e.vouch(by); err != nil {
 		return err
 	}
@@ -552,7 +606,12 @@ func (e *Enroller) ApprovePair(ctx context.Context, by Approver, site, grant, co
 	if !pairCode.MatchString(code) {
 		return errNotCode
 	}
-	_, status, err := e.call(ctx, pairChannel, site, url.Values{"verb": {pairApproveVerb}, "email": {by.email}, "grant": {grant}, "code": {code}}, &struct{}{})
+	form := url.Values{"verb": {pairApproveVerb}, "email": {by.email}, "grant": {grant}, "code": {code}}
+	if life != nil {
+		form.Set("verb", pairApproveForVerb)
+		form.Set("life", strconv.FormatInt(int64(*life/time.Second), 10))
+	}
+	_, status, err := e.call(ctx, pairChannel, site, form, &struct{}{})
 	switch status {
 	case http.StatusGone:
 		return ErrPairGone

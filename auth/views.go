@@ -125,6 +125,8 @@ type SessionRow struct {
 	Created time.Time // Sign-in time, not last activity.
 	Seen    time.Time
 	Current bool
+	Paired  bool      // Signed in by pairing.
+	Expires time.Time // A rolling session's idle deadline can move.
 }
 
 type AccountView struct {
@@ -137,6 +139,7 @@ type AccountView struct {
 	Passkeys   []PasskeyRow // Usable with the current RP ID.
 	Older      []PasskeyRow // Remove-only keys unusable with this RP ID.
 	Sessions   []SessionRow // Browser and app sessions here, current included.
+	Paired     bool         // The current session can sign out only itself.
 	Recent     bool         // Signed in within the last 10 minutes, not by pairing.
 	KeepLast   bool         // The sole sign-in method is a passkey.
 	Google     bool

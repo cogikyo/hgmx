@@ -200,7 +200,7 @@ func createNamed(tx *gorm.DB, base string) (User, error) {
 
 func (a *Auth) enterGoogle(ctx context.Context, c caller, id identity) (verified, error) {
 	v := verified{verdict: stale}
-	err := a.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := a.loginTx(ctx, c, func(tx *gorm.DB, c caller) error {
 		user, found, err := owner(tx, googleKind, id.subject)
 		if err != nil {
 			return err

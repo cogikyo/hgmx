@@ -76,13 +76,25 @@
 // [Config.Pair] signs in a browser that has no passkey, for any owner.
 // The sign-in page's pair spot opens [PairDialog], which shows a 4-digit code and a QR code for the requester's /pair page.
 // That page shows the code among two decoys; the right one approves the 5-minute grant, and a decoy deletes it.
-// The browser then gets a session labelled "Paired · <device>".
-// It expires 30 days after pairing and never renews.
-// A paired session never counts as recent: it cannot change passkeys, the email or the account, or approve other pairings.
-// The requester passes the [Approver] from [Auth.Approver] to [Enroller.Mint], [Enroller.ShowPair] and [Enroller.ApprovePair].
-// On its own site it calls [Auth.ShowPair] and [Auth.ApprovePair] in process instead.
+// The requester gets an [Approver] from [Auth.Approver].
+// Pass it to [Enroller.Mint], [Enroller.ShowPair] and [Enroller.ApprovePair].
+// On the same site, use [Auth.ShowPair] and [Auth.ApprovePair] instead.
+//
+// ApprovePair gives the browser up to 30 days from sign-in.
+// [Auth.ApprovePairFor] and [Enroller.ApprovePairFor] take 1 minute to 30 days.
+// A "Paired · <device>" session never renews or counts as recent.
+// It can sign out only itself. It cannot approve pairings or invite guests.
+// It cannot edit the account, including the username, email and passkeys.
+//
+// Use [Auth.Sessions] and [Auth.RevokeSession] to sign out a paired browser.
+// [Auth.SessionContext] lets a stream stop at expiry or local sign-out.
+// It does not notice deletes by other processes, including the CLI.
+// Nor does it notice later refusals by [Host.Allow] or [GuestAccess.Allow].
+//
 // Whoever holds the requester's key or process can sign in to every site with Pair on.
-// Turning Pair off withdraws that and ends the site's paired sessions.
+// Turning Pair off refuses paired sessions until a sweep deletes them.
+// Revoke paired sessions before rolling back to a version without timed pairing.
+// With Rolling on, old code can revive a pairing up to 30 days after sign-in.
 //
 // # Session lifetime
 //
@@ -213,7 +225,7 @@ type Config struct {
 	// Pair lets a browser without a passkey sign in once an approver confirms its code.
 	// It needs every host in Operator mode with Owners.
 	// With Enroll set, the requester approves.
-	// Without it, only the site's own [Auth.ApprovePair] approves, as on the site that holds the enroll key.
+	// Without it, only [Auth.ApprovePair] and [Auth.ApprovePairFor] approve.
 	Pair bool
 }
 
@@ -249,11 +261,7 @@ func (s Sessions) alive(now time.Time) clause.Expr {
 
 func (s Sessions) end(created, seen, expires time.Time, paired bool) time.Time {
 	if paired {
-		end := created.Add(pairedLife)
-		if idle := seen.Add(s.idle()); idle.Before(end) {
-			return idle
-		}
-		return end
+		return slices.MinFunc([]time.Time{created.Add(pairedLife), expires, seen.Add(s.idle())}, time.Time.Compare)
 	}
 	if s.Rolling {
 		return seen.Add(s.idle())
@@ -289,6 +297,7 @@ type Auth struct {
 	links      []association
 	erasure    func(tx *gorm.DB, user pg.ID) error
 	lifetime   Sessions
+	streams    streams
 	enroll     *enrollment
 	pair       bool
 	guests     *GuestAccess
@@ -586,20 +595,6 @@ func (a *Auth) Require(allow func(*http.Request, User) bool, handler http.Handle
 
 // User returns the signed-in user, reusing Require's lookup when present.
 func (a *Auth) User(r *http.Request) (User, bool) {
-	h, ok := a.host(r)
-	if !ok {
-		return User{}, false
-	}
-	if s, ok := checked(r, h); ok {
-		if !a.allowed(r, h, s.user) {
-			return User{}, false
-		}
-		return s.user, true
-	}
-	s, ok := a.session(r, h)
-	if !ok || !a.allowed(r, h, s.user) {
-		return User{}, false
-	}
-	a.touch(r, s)
-	return s.user, true
+	s, ok := a.viewer(r)
+	return s.user, ok
 }
