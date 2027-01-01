@@ -38,6 +38,11 @@ func TestGuestInvite(t *testing.T) {
 			return res.RowsAffected == 1, res.Error
 		},
 	}
+	cfg.Hosts[0].Google = buyerConfig().Hosts[0].Google
+	if _, err := New(db, nil, cfg); err == nil {
+		t.Fatal("Guests accepted Host.Google")
+	}
+	cfg.Hosts[0].Google = nil
 	a, err := New(db, nil, cfg)
 	if err != nil {
 		t.Fatal(err)

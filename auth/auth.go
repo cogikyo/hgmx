@@ -45,10 +45,18 @@
 // [Invite] also accepts emailed codes and links, but only for existing users.
 // [Open] creates a user on their first verified code or link and allows account deletion.
 // Pass a non-nil mail queue in Invite and Open modes.
-// Config.Google adds browser Google sign-in in every mode.
-// Register every Host.Origin + "/auth/google/callback" with Google.
-// Signed-in users can link Google; Open mode can create Google-only users.
-// Google's email never becomes the user's email.
+//
+// Set [Host.Google] on selected Invite or Open hosts for browser sign-in.
+// Google can sign in only linked accounts with an email on these hosts.
+// For an unlinked account, Google's verified email only prefills the form.
+// The visitor signs in by email code, then chooses the Google account to link.
+// Cancelling keeps the session. The emailed link signs in without linking.
+// Native apps need [App.Google] and get NotFound for an unlinked account here.
+//
+// Alternatively, [Config.Google] enables browser sign-in on every host.
+// With this setting, Open mode can create Google-only accounts.
+// Neither setting links accounts by email alone.
+// Register Host.Origin + "/auth/google/callback" for each enabled host.
 //
 // In the site's CLI, call st.AuthCommand(ctx, cfg, args, out).
 // See [Command] for host and account selection.
@@ -158,6 +166,9 @@
 // Keep the link for older sessions: the page asks for a fresh sign-in, by CLI link if necessary.
 // Keep the model's feature and safety guards, such as Codes and KeepLast.
 // Keep form methods, actions, field names and hidden next values.
+// A link=google query sets [SigninView.Link] and [CodeView.Link] across retries.
+// Only the field in the verification POST body starts linking.
+// A failed link returns [AccountView.Next] with the original destination.
 // Keep data-auth-passkey="login", "register" or "invite" buttons and their data-next.
 // Draw a data-auth-pair spot with data-next when SigninView.Pair is set.
 // To draw the pairing QR and code in the page, add data-auth-pair-inline and read the dialog's hooks or auth-pair events.
@@ -210,7 +221,7 @@ type Config struct {
 	Name string
 	// Key is the HMAC key for codes and links, at least 32 bytes.
 	Key []byte
-	// Google enables browser Google sign-in when non-nil.
+	// Google enables browser sign-in on every host instead of [Host.Google].
 	Google *Google
 	// Hosts must share a registrable domain or use localhost names.
 	// A single loopback IP is also allowed; at least one host is required.
@@ -291,7 +302,6 @@ type Auth struct {
 	script     string
 	pairScript string
 	library    string
-	google     *provider
 	tokens     *oidc.Provider
 	apps       map[string]*app
 	links      []association
@@ -336,7 +346,7 @@ func Anyone(*http.Request, User) bool { return true }
 
 // New checks c and prepares handlers; it does not migrate the database.
 // A nil db serves signed-out requests only, for package private.
-// A non-nil c.Google needs both ClientID and ClientSecret supplied by the site.
+// Both [Host.Google] and [Config.Google] require ClientID and ClientSecret.
 // A nil q is allowed only when every host is Operator and disables mail notices.
 // The caller owns q and must close it on shutdown.
 func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
@@ -376,17 +386,26 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 	assets := static.Map(assetsPath, map[string][]byte{"passkey.js": passkeyJS, "pair.js": pairJS})
 	script, _ := assets.URL("passkey.js")
 	pairScript, _ := assets.URL("pair.js")
-	var google *provider
+	var shared *provider
 	if c.Google != nil {
-		google = newProvider(googleKind, googleIssuer, c.Google.ClientID, c.Google.ClientSecret)
+		shared = newProvider(googleKind, googleIssuer, c.Google.ClientID, c.Google.ClientSecret)
 	}
 	var tokens *oidc.Provider
-	switch {
-	case google != nil:
-		tokens = google.keys
-	case slices.ContainsFunc(c.Hosts, func(h Host) bool {
-		return slices.ContainsFunc(h.Apps, func(p App) bool { return len(p.Google) > 0 })
-	}):
+	var nativeGoogle bool
+	for _, cfg := range c.Hosts {
+		origin, _ := Origin(cfg.Origin)
+		h := hosts[origin]
+		h.google = shared
+		if g := cfg.Google; g != nil {
+			h.google = newProvider(googleKind, googleIssuer, g.ClientID, g.ClientSecret)
+			h.googleNeedsEmail = true
+		}
+		if h.google != nil {
+			tokens = h.google.keys
+		}
+		nativeGoogle = nativeGoogle || slices.ContainsFunc(cfg.Apps, func(p App) bool { return len(p.Google) > 0 })
+	}
+	if tokens == nil && nativeGoogle {
 		_, tokens = discover(googleIssuer)
 	}
 	a := &Auth{
@@ -401,7 +420,6 @@ func New(db *gorm.DB, q *mail.Queue, c Config) (*Auth, error) {
 		script:     script,
 		pairScript: pairScript,
 		library:    library(),
-		google:     google,
 		tokens:     tokens,
 		apps:       apps,
 		links:      associations(c.Hosts),
@@ -451,10 +469,20 @@ func (c Config) check() (map[string]*host, string, error) {
 			switch {
 			case len(c.Hosts) != 1 || h.Mode != Operator || len(h.Owners.emails) == 0 || h.Allow != nil:
 				return nil, "", errors.New("auth: Guests needs one Operator host with Owners and no Allow")
-			case c.Google != nil || len(h.Apps) != 0:
+			case c.Google != nil || h.Google != nil || len(h.Apps) != 0:
 				return nil, "", errors.New("auth: Guests cannot use Google or native apps")
 			case g.Pending == nil || g.Activate == nil || g.Allow == nil || next(g.Next) != g.Next:
 				return nil, "", errors.New("auth: Guests needs Pending, Activate, Allow and a local Next path")
+			}
+		}
+		if g := h.Google; g != nil {
+			switch {
+			case c.Google != nil:
+				return nil, "", errors.New("auth: set either Host.Google or Config.Google, not both")
+			case g.ClientID == "" || g.ClientSecret == "":
+				return nil, "", fmt.Errorf("auth: host %s: Google needs a ClientID and ClientSecret", h.Origin)
+			case !h.Mode.codes():
+				return nil, "", fmt.Errorf("auth: host %s: Google needs Invite or Open mode", h.Origin)
 			}
 		}
 	}
@@ -537,12 +565,30 @@ func (a *Auth) Mount(mux *http.ServeMux) {
 	if len(a.apps) > 0 {
 		a.mountAssociations(mux)
 	}
-	if a.google != nil {
-		handle("POST /auth/google", a.googleSignin)
-		handle("GET "+googleCallback, a.googleCallback)
-		handle("POST /auth/account/google", a.googleLink)
-		handle("POST /auth/account/google/remove", a.googleUnlink)
+	if a.hasBrowserGoogle() {
+		google := func(pattern string, serve func(http.ResponseWriter, *http.Request, *host)) {
+			handle(pattern, func(w http.ResponseWriter, r *http.Request, h *host) {
+				if h.google == nil {
+					http.NotFound(w, r)
+					return
+				}
+				serve(w, r, h)
+			})
+		}
+		google("POST /auth/google", a.googleSignin)
+		google("GET "+googleCallback, a.googleCallback)
+		google("POST /auth/account/google", a.googleLink)
+		google("POST /auth/account/google/remove", a.googleUnlink)
 	}
+}
+
+func (a *Auth) hasBrowserGoogle() bool {
+	for _, h := range a.hosts {
+		if h.google != nil {
+			return true
+		}
+	}
+	return false
 }
 
 type sessionKey struct{}

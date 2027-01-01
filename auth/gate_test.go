@@ -12,8 +12,8 @@ import (
 	"testing"
 
 	"github.com/a-h/templ"
-	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/cogikyo/hgmx/mail"
 	"github.com/cogikyo/hgmx/render"
 	"github.com/cogikyo/hgmx/server"
 	"github.com/cogikyo/hgmx/telemetry"
@@ -36,27 +36,28 @@ func site(g *Gate, mux *http.ServeMux, log slog.Handler) http.Handler {
 func leak(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "private") }
 
 func TestPrivateRefusesConfig(t *testing.T) {
-	for name, edit := range map[string]func(*Auth){
-		"nil Allow":        func(a *Auth) { at(a, admin).allow = nil },
-		"Invite":           func(a *Auth) { at(a, apex).mode = Invite },
-		"Google":           func(a *Auth) { a.google = &provider{} },
-		"Google ID tokens": func(a *Auth) { a.tokens = &oidc.Provider{} },
-		"app Google": func(a *Auth) {
-			a.apps = map[string]*app{"app": {id: "app", google: []GoogleToken{{Audience: "aud", Presenter: "azp"}}}}
-		},
+	for name, edit := range map[string]func(*Config){
+		"nil Allow":  func(c *Config) { c.Hosts[1].Allow = nil },
+		"Invite":     func(c *Config) { c.Hosts[0].Mode = Invite },
+		"Google":     func(c *Config) { c.Google = buyerConfig().Hosts[0].Google },
+		"App.Google": func(c *Config) { c.Hosts[0].Apps = appConfig().Hosts[0].Apps[:1] },
 	} {
 		t.Run(name, func(t *testing.T) {
-			a, err := New(nil, nil, config())
+			c := config()
+			for i := range c.Hosts {
+				c.Hosts[i].Allow = owners
+			}
+			edit(&c)
+			a, err := New(nil, &mail.Queue{}, c)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, h := range a.hosts {
-				h.allow = owners
-			}
-			edit(a)
 			defer func() {
-				if recover() == nil {
+				msg, _ := recover().(string)
+				if msg == "" {
 					t.Error("Private accepted the config")
+				} else if name == "App.Google" && (!strings.Contains(msg, name) || !strings.Contains(msg, iosID)) {
+					t.Errorf("Private panic %q, want App.Google and %s", msg, iosID)
 				}
 			}()
 			a.Private()

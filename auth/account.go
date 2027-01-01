@@ -47,7 +47,7 @@ func (a *Auth) tally(h *host, u User, keys []passkey, identities int64, google b
 			total++
 		}
 	}
-	if google {
+	if google && h.googleAllowed(u) {
 		total += identities
 	}
 	if u.Email != "" && h.mode.codes() {
@@ -71,15 +71,15 @@ func (a *Auth) loadProfile(db *gorm.DB, h *host, u User) (profile, error) {
 	}
 	n, err := identities(db, u.ID)
 	p.linked, p.methods = n > 0, a.tally(h, u, p.passkeys, n, a.googleOn(h))
-	p.linkOnly = a.tally(h, u, p.passkeys, n, a.google != nil) == 0
+	p.linkOnly = a.tally(h, u, p.passkeys, n, h.google != nil) == 0
 	return p, err
 }
 
 func (a *Auth) accountPage(w http.ResponseWriter, r *http.Request, h *host, s session, status int, problem string) {
-	a.renderAccount(w, r, h, s, status, problem, "")
+	a.renderAccount(w, r, h, s, status, next(r.URL.Query().Get("next")), problem, "")
 }
 
-func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s session, status int, problem, notice string) {
+func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s session, status int, to, problem, notice string) {
 	db := a.db.WithContext(r.Context())
 	p, err := a.loadProfile(db, h, s.user)
 	if err != nil {
@@ -89,17 +89,18 @@ func (a *Auth) renderAccount(w http.ResponseWriter, r *http.Request, h *host, s 
 	if err != nil {
 		panic(err)
 	}
-	linked := a.google != nil && p.linked
+	google := h.google != nil && h.googleAllowed(p.user)
+	linked := google && p.linked
 	v := AccountView{
 		Name:       p.user.name(),
 		Username:   p.user.Username,
 		Email:      p.user.Email,
 		Mail:       a.mail != nil,
-		Next:       next(r.URL.Query().Get("next")),
+		Next:       to,
 		Sessions:   rows,
 		Paired:     s.paired,
 		Recent:     s.recent(),
-		Google:     a.google != nil,
+		Google:     google,
 		Linked:     linked,
 		KeepGoogle: linked && p.methods == 1,
 		LinkOnly:   p.linkOnly,
@@ -283,7 +284,7 @@ func (a *Auth) changeEmail(w http.ResponseWriter, r *http.Request, h *host) {
 	if a.refused(w, r, h, s, err) {
 		return
 	}
-	a.renderAccount(w, r, h, s, http.StatusOK, "", "If no other account uses "+to+", we emailed it a link to confirm the change. It expires in 30 minutes.")
+	a.renderAccount(w, r, h, s, http.StatusOK, next(r.URL.Query().Get("next")), "", "If no other account uses "+to+", we emailed it a link to confirm the change. It expires in 30 minutes.")
 }
 
 func newEmail(raw, current string) (string, error) {

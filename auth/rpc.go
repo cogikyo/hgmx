@@ -50,7 +50,7 @@ func (a *Auth) enabled(c caller, procedure string) bool {
 		return a.mail != nil
 	case authv1connect.AuthServiceBeginGoogleSigninProcedure, authv1connect.AuthServiceFinishGoogleSigninProcedure,
 		authv1connect.AuthServiceBeginGoogleLinkProcedure, authv1connect.AuthServiceFinishGoogleLinkProcedure:
-		return a.tokens != nil && len(c.app.google) > 0
+		return len(c.app.google) > 0
 	case authv1connect.AuthServiceUnlinkGoogleProcedure:
 		return a.googleOn(c.host)
 	case authv1connect.AuthServiceDeleteAccountProcedure:
@@ -60,11 +60,11 @@ func (a *Auth) enabled(c caller, procedure string) bool {
 }
 
 func (a *Auth) googleOn(h *host) bool {
-	if a.google != nil {
+	if h.google != nil {
 		return true
 	}
 	for _, p := range a.apps {
-		if p.host == h && len(p.google) > 0 && a.tokens != nil {
+		if p.host == h && len(p.google) > 0 {
 			return true
 		}
 	}
@@ -122,7 +122,7 @@ func (a *Auth) protoAccount(ctx context.Context, c caller, s session) (*authv1.A
 		Capabilities: &authv1.Capabilities{
 			EmailCodes:    c.host.mode.codes(),
 			ChangeEmail:   a.mail != nil,
-			Google:        a.enabled(c, authv1connect.AuthServiceFinishGoogleSigninProcedure),
+			Google:        c.host.googleAllowed(u) && a.enabled(c, authv1connect.AuthServiceFinishGoogleSigninProcedure),
 			DeleteAccount: c.host.mode == Open,
 		},
 	}

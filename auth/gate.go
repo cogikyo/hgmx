@@ -19,12 +19,12 @@ type Gate struct {
 // It panics unless every host is Operator with Owners or a non-nil Allow and no Google sign-in is configured.
 func (a *Auth) Private() *Gate {
 	for _, h := range a.hosts {
+		if h.google != nil {
+			panic("auth: Private needs Host.Google and Config.Google unset; host " + h.origin + " has Google sign-in")
+		}
 		if h.mode != Operator || h.allow == nil {
 			panic("auth: Private needs every host in Operator mode with Owners, or an Allow that admits only the owners; host " + h.origin + " is not")
 		}
-	}
-	if a.google != nil || a.tokens != nil {
-		panic("auth: Private needs Config.Google and every App.Google unset so Google cannot sign anyone in")
 	}
 	for _, p := range a.apps {
 		if len(p.google) > 0 {

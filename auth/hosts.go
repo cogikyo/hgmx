@@ -27,6 +27,10 @@ type Host struct {
 	// Guests adds passkey-only accounts on a single Operator host with Owners.
 	// It rules out mail, Google and native apps.
 	Guests *GuestAccess
+	// Google enables browser Google sign-in on this host alone.
+	// Accounts need a confirmed email to sign in with Google.
+	// Use Invite or Open mode and leave [Config.Google] unset.
+	Google *Google
 	// Layout wraps auth's page root in a full document; required by New.
 	Layout func(r *http.Request, title string, body templ.Component) templ.Component
 	Views  Views
@@ -58,17 +62,19 @@ func ParseOwners(list string) (Owners, error) {
 func (o Owners) has(email string) bool { return email != "" && slices.Contains(o.emails, email) }
 
 type host struct {
-	origin   string
-	mode     Mode
-	allow    func(User) bool
-	owners   Owners
-	layout   func(*http.Request, string, templ.Component) templ.Component
-	views    Views
-	sends    *limiter
-	verifies *limiter
-	begins   *limiter
-	pairs    *limiter
-	polls    *limiter
+	origin           string
+	mode             Mode
+	allow            func(User) bool
+	owners           Owners
+	google           *provider
+	googleNeedsEmail bool
+	layout           func(*http.Request, string, templ.Component) templ.Component
+	views            Views
+	sends            *limiter
+	verifies         *limiter
+	begins           *limiter
+	pairs            *limiter
+	polls            *limiter
 }
 
 func (h *host) admits(u User) bool { return h.allow == nil || h.allow(u) }

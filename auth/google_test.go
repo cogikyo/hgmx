@@ -1,13 +1,16 @@
 package auth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"html"
+	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
 	"regexp"
@@ -16,9 +19,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/a-h/templ"
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/coreos/go-oidc/v3/oidc/oidctest"
 
+	"github.com/cogikyo/hgmx/mail"
 	"github.com/cogikyo/hgmx/pg"
 )
 
@@ -62,7 +67,7 @@ func (f *fakeGoogle) start(issuer string) {
 func (f *fakeGoogle) as(c fakeClaims) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.next, f.deny = c, false
+	f.next, f.deny = c, c.Sub == ""
 }
 
 func (f *fakeGoogle) provider() *provider {
@@ -128,13 +133,35 @@ type googleRig struct {
 }
 
 func withGoogle(t *testing.T, mode Mode) googleRig {
-	a := setup(t)
-	at(a, apex).mode = mode
+	c := config()
+	c.Hosts[0].Mode = mode
+	c.Google = &Google{ClientID: "client", ClientSecret: "secret"}
+	return googleSite(t, c)
+}
+
+func buyerConfig() Config {
+	c := config()
+	c.Hosts[0].Mode = Open
+	c.Hosts[0].Google = &Google{ClientID: "client", ClientSecret: "secret"}
+	return c
+}
+
+func googleSite(t *testing.T, cfg Config) googleRig {
+	t.Helper()
+	q := mail.NewQueue(&outbox{}, 64, slog.New(slog.DiscardHandler))
+	t.Cleanup(func() { q.Close(context.Background()) })
+	a, err := New(setup(t).db, q, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	fake := newFakeGoogle()
 	srv := httptest.NewServer(fake)
 	t.Cleanup(srv.Close)
 	fake.start(srv.URL)
-	a.google = fake.provider()
+	if at(a, apex).google == nil {
+		t.Fatal("New did not enable browser Google")
+	}
+	at(a, apex).google = fake.provider()
 	mux := http.NewServeMux()
 	a.Mount(mux)
 	return googleRig{a: a, mux: mux, fake: fake}
@@ -143,16 +170,30 @@ func withGoogle(t *testing.T, mode Mode) googleRig {
 var refresh = regexp.MustCompile(`href="([^"]+)"`)
 
 func (g googleRig) begin(t *testing.T, path string, cookies ...*http.Cookie) (string, *http.Cookie) {
-	r := httptest.NewRequest("POST", path, strings.NewReader("next=%2Fmembers"))
+	t.Helper()
+	w := g.request("POST", path, url.Values{"next": {"/members"}}, cookies...)
+	if renewed(w.Result()) != nil {
+		t.Fatal("Google start set a session cookie")
+	}
+	return g.chooser(t, w)
+}
+
+func (g googleRig) request(method, path string, form url.Values, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(method, path, strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	for _, c := range cookies {
 		r.AddCookie(c)
 	}
 	w := httptest.NewRecorder()
 	g.mux.ServeHTTP(w, r)
+	return w
+}
+
+func (g googleRig) chooser(t *testing.T, w *httptest.ResponseRecorder) (string, *http.Cookie) {
+	t.Helper()
 	m := refresh.FindStringSubmatch(w.Body.String())
-	if w.Code != http.StatusOK || m == nil {
-		t.Fatalf("begin %s: %d %s", path, w.Code, w.Body)
+	if w.Code != http.StatusOK || m == nil || !strings.HasPrefix(m[1], g.fake.issuer+"/auth?") {
+		t.Fatalf("expected fake Google chooser: %d %s", w.Code, w.Body)
 	}
 	for _, c := range w.Result().Cookies() {
 		if c.Name == flowCookie {
@@ -170,13 +211,7 @@ func (g googleRig) finish(t *testing.T, to string, cookies ...*http.Cookie) *htt
 		t.Fatal(err)
 	}
 	res.Body.Close()
-	r := httptest.NewRequest("GET", res.Header.Get("Location"), nil)
-	for _, c := range cookies {
-		r.AddCookie(c)
-	}
-	w := httptest.NewRecorder()
-	g.mux.ServeHTTP(w, r)
-	return w
+	return g.request("GET", res.Header.Get("Location"), nil, cookies...)
 }
 
 func (g googleRig) signin(t *testing.T, c fakeClaims) *httptest.ResponseRecorder {
@@ -207,8 +242,265 @@ func (g googleRig) owner(t *testing.T, subject string) pg.ID {
 	return id
 }
 
+func (g googleRig) user(t *testing.T, cookie *http.Cookie) User {
+	t.Helper()
+	if cookie == nil {
+		t.Fatal("no session cookie at response status")
+	}
+	r := httptest.NewRequest("GET", apex, nil)
+	r.AddCookie(cookie)
+	u, ok := g.a.User(r)
+	if !ok {
+		t.Fatal("session cookie did not sign in")
+	}
+	return u
+}
+
+const checkout = "/checkout?item=2&size=L"
+
+func (g googleRig) confirm(t *testing.T, email string, cookies ...*http.Cookie) (string, *http.Cookie, *http.Cookie) {
+	t.Helper()
+	addCode(t, g.a, email, "123456")
+	w := g.request("POST", verifyPath, url.Values{"email": {email}, "code": {"123456"}, "link": {"google"}, "next": {checkout}}, cookies...)
+	to, flow := g.chooser(t, w)
+	if !strings.Contains(to, "prompt=select_account") {
+		t.Fatal("link skipped account selection")
+	}
+	session := renewed(w.Result())
+	if u := g.user(t, session); u.Email != email {
+		t.Fatalf("code signed in %q instead of %q", u.Email, email)
+	}
+	return to, flow, session
+}
+
+func TestGoogleThenEmail(t *testing.T) {
+	const email = "buyer@example.com"
+	g := googleSite(t, buyerConfig())
+	jar, _ := cookiejar.New(nil)
+	site, _ := url.Parse(apex)
+	for _, verified := range []bool{true, false} {
+		g.fake.as(fakeClaims{Sub: "first", Email: email, Verified: verified})
+		w := g.request("POST", "/auth/google", url.Values{"next": {checkout}})
+		to, flow := g.chooser(t, w)
+		w = g.finish(t, to, append(jar.Cookies(site), flow)...)
+		landing, err := url.Parse(w.Header().Get("Location"))
+		if err != nil || w.Code != 303 || renewed(w.Result()) != nil || landing.Path != signinPath ||
+			len(landing.Query()) != 2 || landing.Query().Get("link") != "google" || landing.Query().Get("next") != checkout {
+			t.Fatalf("expected reloadable sign-in after callback, got %d %v", w.Code, w.Header())
+		}
+		jar.SetCookies(site, w.Result().Cookies())
+		for range 2 {
+			page := g.request("GET", landing.String(), nil, jar.Cookies(site)...)
+			body := page.Body.String()
+			if page.Code != 200 || renewed(page.Result()) != nil || !strings.Contains(body, `name="link" value="google"`) ||
+				!strings.Contains(body, html.EscapeString(checkout)) || strings.Contains(body, email) != verified {
+				t.Fatalf("landing (verified %t): %d %s", verified, page.Code, body)
+			}
+			jar.SetCookies(site, page.Result().Cookies())
+		}
+		if strings.Contains(g.request("GET", signinPath, nil, jar.Cookies(site)...).Body.String(), email) {
+			t.Fatal("ordinary sign-in prefilled a Google address")
+		}
+	}
+	var n int64
+	if err := g.a.db.Table("auth_users").Count(&n).Error; err != nil || n != 0 {
+		t.Fatalf("users before email: %d, %v", n, err)
+	}
+	to, flow, session := g.confirm(t, email)
+	buyer := g.user(t, session)
+	chosen := fakeClaims{Sub: "chosen"}
+	g.fake.as(chosen)
+	w := g.finish(t, to, flow, session)
+	if w.Code != 303 || w.Header().Get("Location") != checkout || renewed(w.Result()) != nil ||
+		g.owner(t, chosen.Sub) != buyer.ID || g.owner(t, "first") != (pg.ID{}) {
+		t.Fatalf("link: %d %s %s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+	w = g.signin(t, chosen)
+	if w.Code != 303 || w.Header().Get("Location") != "/members" || g.user(t, renewed(w.Result())).ID != buyer.ID {
+		t.Fatalf("returning Google sign-in: %d %s", w.Code, w.Body)
+	}
+	addCode(t, g.a, email, "654321")
+	w = g.request("POST", verifyPath, url.Values{"email": {email}, "code": {"654321"}})
+	if g.user(t, renewed(w.Result())).ID != buyer.ID {
+		t.Fatal("returning email sign-in changed buyers")
+	}
+}
+
+func TestGoogleCodeRetry(t *testing.T) {
+	g := googleSite(t, buyerConfig())
+	form := url.Values{"email": {"buyer@example.com"}, "next": {checkout}, "link": {"google"}}
+	var cookies []*http.Cookie
+	for _, action := range []string{codePath, codePath, verifyPath} {
+		if action == verifyPath {
+			addCode(t, g.a, form.Get("email"), "123456")
+			form.Set("code", "000000")
+		}
+		w := g.request("POST", action, form, cookies...)
+		if cookies == nil {
+			cookies = w.Result().Cookies()
+		}
+		to, err := url.Parse(w.Header().Get("Location"))
+		if err != nil || w.Code != 303 || renewed(w.Result()) != nil || to.Path != codePath ||
+			to.Query().Get("next") != checkout || to.Query().Get("link") != "google" {
+			t.Fatalf("after %s: %d %v", action, w.Code, w.Header())
+		}
+		page := g.request("GET", to.String(), nil, cookies...)
+		body := page.Body.String()
+		if page.Code != 200 || strings.Count(body, `name="link" value="google"`) != 2 || strings.Count(body, `hx-boost="false"`) != 2 {
+			t.Fatalf("verify and resend lost link choice: %s", body)
+		}
+		back := refresh.FindStringSubmatch(body)
+		if back == nil || !strings.Contains(g.request("GET", html.UnescapeString(back[1]), nil).Body.String(), `name="link" value="google"`) {
+			t.Fatal("changing email lost link choice")
+		}
+	}
+}
+
+func TestGoogleNeedsPostedChoice(t *testing.T) {
+	const email = "existing@example.com"
+	g := googleSite(t, buyerConfig())
+	var buyer User
+	for _, path := range []string{verifyPath, verifyPath + "?link=google", "/auth/link"} {
+		ticket := addCode(t, g.a, email, "123456")
+		form := url.Values{"email": {email}, "code": {"123456"}, "next": {checkout}}
+		if path == "/auth/link" {
+			form.Set("token", ticket)
+			form.Set("link", "google")
+		}
+		w := g.request("POST", path, form)
+		u := g.user(t, renewed(w.Result()))
+		if w.Code != 303 || w.Header().Get("Location") != checkout ||
+			u.Email != email || buyer.Email != "" && buyer.ID != u.ID {
+			t.Fatalf("%s: %d %v, user %+v", path, w.Code, w.Header(), u)
+		}
+		buyer = u
+	}
+	google := fakeClaims{Sub: "new", Email: email, Verified: true}
+	if w := g.signin(t, google); w.Code != 303 || renewed(w.Result()) != nil || g.owner(t, google.Sub) != (pg.ID{}) {
+		t.Fatal("a matching Google email must still need a code")
+	}
+	old, err := createUser(g.a.db, "previous@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	to, flow, session := g.confirm(t, email, g.session(t, old.ID))
+	w := g.finish(t, to, flow, session)
+	if w.Code != 303 || g.owner(t, google.Sub) != buyer.ID || g.user(t, session).ID != buyer.ID {
+		t.Fatalf("link to existing email: %d %s", w.Code, w.Body)
+	}
+}
+
+func TestGoogleLinkFailureKeepsSession(t *testing.T) {
+	var page AccountView
+	c := buyerConfig()
+	c.Hosts[0].Views.Account = func(v AccountView) templ.Component {
+		page = v
+		return Account(v, time.UTC)
+	}
+	g := googleSite(t, c)
+	u, err := createUser(g.a.db, "a@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := g.link(t, g.session(t, u.ID), fakeClaims{Sub: "taken"}); w.Code != 303 || w.Header().Get("Location") != accountPath {
+		t.Fatalf("account link: %d %s", w.Code, w.Body)
+	}
+	for _, tc := range []struct {
+		email, sub string
+		status     int
+	}{
+		{"b@example.com", "taken", 409},
+		{u.Email, "different", 409},
+		{"b@example.com", "", 400},
+	} {
+		page = AccountView{}
+		to, flow, session := g.confirm(t, tc.email)
+		g.fake.as(fakeClaims{Sub: tc.sub})
+		w := g.finish(t, to, flow, session)
+		if w.Code != tc.status || page.Next != checkout || page.Problem == "" || renewed(w.Result()) != nil ||
+			!strings.Contains(w.Body.String(), `href="`+html.EscapeString(checkout)+`"`) ||
+			g.user(t, session).Email != tc.email || g.owner(t, "taken") != u.ID || g.owner(t, "different") != (pg.ID{}) {
+			t.Fatalf("%s / %q: %d next %q problem %q", tc.email, tc.sub, w.Code, page.Next, page.Problem)
+		}
+	}
+	to, flow, _ := g.confirm(t, u.Email)
+	w := g.finish(t, to, flow)
+	if w.Code != 303 || w.Header().Get("Location") != signinPath+"?next="+url.QueryEscape(checkout) {
+		t.Fatalf("signed out in the chooser: %d %s", w.Code, w.Header().Get("Location"))
+	}
+}
+
+func TestGoogleStaysOnHost(t *testing.T) {
+	g := googleSite(t, buyerConfig())
+	u, err := createUser(g.a.db, "a@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := addIdentity(g.a.db, u.ID, googleKind, "linked"); err != nil {
+		t.Fatal(err)
+	}
+	session := signedIn(t, g.a, admin, u.ID)
+	for _, route := range []string{"POST /auth/google", "GET /auth/google/callback", "POST /auth/account/google", "POST /auth/account/google/remove"} {
+		method, path, _ := strings.Cut(route, " ")
+		if w := g.request(method, admin+path, nil, session); w.Code != 404 {
+			t.Errorf("admin %s: %d", route, w.Code)
+		}
+	}
+	for _, path := range []string{signinPath + "?link=google", accountPath} {
+		w := g.request("GET", admin+path, nil, session)
+		if w.Code != 200 || strings.Contains(strings.ToLower(w.Body.String()), "google") {
+			t.Errorf("admin %s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	if n, err := g.a.methods(g.a.db, at(g.a, admin), u); err != nil || n != 0 {
+		t.Fatalf("admin methods: %d, %v", n, err)
+	}
+}
+
+func TestGoogleRequiresEmail(t *testing.T) {
+	g := googleSite(t, buyerConfig())
+	u, err := createNamed(g.a.db, "no-email")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := fakeClaims{Sub: "no-email"}
+	if w := g.link(t, g.session(t, u.ID), id); w.Code != 403 || g.owner(t, id.Sub) != (pg.ID{}) {
+		t.Fatal("linked to an account without email")
+	}
+	if err := addIdentity(g.a.db, u.ID, googleKind, id.Sub); err != nil {
+		t.Fatal(err)
+	}
+	if w := g.signin(t, id); w.Code != 403 || renewed(w.Result()) != nil {
+		t.Fatal("signed in to an account without email")
+	}
+	if n, err := g.a.methods(g.a.db, at(g.a, apex), u); err != nil || n != 0 {
+		t.Fatalf("methods without email: %d, %v", n, err)
+	}
+}
+
+func TestHostGoogleConfig(t *testing.T) {
+	for name, edit := range map[string]func(*Config){
+		"client":   func(c *Config) { c.Hosts[0].Google.ClientID = "" },
+		"secret":   func(c *Config) { c.Hosts[0].Google.ClientSecret = "" },
+		"both":     func(c *Config) { c.Google = c.Hosts[0].Google },
+		"operator": func(c *Config) { c.Hosts[0].Mode = Operator },
+	} {
+		c := buyerConfig()
+		edit(&c)
+		if _, err := New(nil, &mail.Queue{}, c); err == nil {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	if _, err := New(nil, nil, buyerConfig()); err == nil {
+		t.Error("accepted without a mail queue")
+	}
+}
+
 func TestGoogleOpen(t *testing.T) {
 	g := withGoogle(t, Open)
+	if w := g.request("GET", admin+signinPath, nil); !strings.Contains(w.Body.String(), `action="/auth/google"`) {
+		t.Fatal("Config.Google did not enable Google on the other host")
+	}
 	if _, err := createUser(g.a.db, "taken@example.com"); err != nil {
 		t.Fatal(err)
 	}

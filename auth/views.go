@@ -67,6 +67,7 @@ type SigninView struct {
 	Email    string
 	SignedIn string // Display name, not a user ID.
 	Google   bool
+	Link     bool // Post link=google and say the user will choose a Google account to link.
 	Pair     bool // Draw a data-auth-pair spot.
 	Problem  string
 }
@@ -92,6 +93,7 @@ type CodeView struct {
 	Email   string
 	Next    string
 	Open    bool
+	Link    bool // Post link=google and label the button “Sign in and link Google”.
 	Problem string
 }
 
@@ -159,8 +161,12 @@ type ForbiddenView struct {
 	Name string // Display name of the refused user.
 }
 
-func (a *Auth) signinPage(w http.ResponseWriter, r *http.Request, h *host, status int, next, problem string) {
-	v := SigninView{Next: next, Codes: h.mode.codes(), Google: a.google != nil, Problem: problem}
+func (a *Auth) signinPage(w http.ResponseWriter, r *http.Request, h *host, status int, v SigninView) {
+	v.Codes = h.mode.codes()
+	v.Google = h.google != nil
+	if v.Link {
+		v.Email, _ = codeEmail(r)
+	}
 	if s, ok := a.session(r, h); ok && a.allowed(r, h, s.user) {
 		a.touch(r, s)
 		v.SignedIn = s.user.name()

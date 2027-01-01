@@ -460,10 +460,13 @@ func (a *Auth) showCode(w http.ResponseWriter, r *http.Request, h *host) {
 	to := next(q.Get("next"))
 	email, ok := codeEmail(r)
 	if !ok {
-		toForm(w, r, signinPath, to, nil)
+		h.toForm(w, r, signinPath, to, nil)
 		return
 	}
-	a.codePage(w, r, h, CodeView{Email: email, Next: to, Open: h.mode == Open, Problem: problemText(q.Get("problem"))})
+	a.codePage(w, r, h, CodeView{
+		Email: email, Next: to, Open: h.mode == Open, Problem: problemText(q.Get("problem")),
+		Link: h.googleNeedsEmail && q.Get("link") == googleKind,
+	})
 }
 
 func (a *Auth) sendCode(w http.ResponseWriter, r *http.Request, h *host) {
@@ -474,11 +477,11 @@ func (a *Auth) sendCode(w http.ResponseWriter, r *http.Request, h *host) {
 	to := next(r.FormValue("next"))
 	email, ok := parseEmail(r.FormValue("email"))
 	if !ok {
-		toForm(w, r, signinPath, to, errBadEmail)
+		h.toForm(w, r, signinPath, to, errBadEmail)
 		return
 	}
 	if !h.sends.allow(clientip.From(r)) {
-		toForm(w, r, signinPath, to, errThrottled)
+		h.toForm(w, r, signinPath, to, errThrottled)
 		return
 	}
 	err := a.issueCode(r.Context(), h, email, func(pin, ticket string) mail.Message {
@@ -489,7 +492,7 @@ func (a *Auth) sendCode(w http.ResponseWriter, r *http.Request, h *host) {
 	} else {
 		keepCodeEmail(w, r, email)
 	}
-	toForm(w, r, codePath, to, err)
+	h.toForm(w, r, codePath, to, err)
 }
 
 func (a *Auth) verifyCode(w http.ResponseWriter, r *http.Request, h *host) {
@@ -500,12 +503,12 @@ func (a *Auth) verifyCode(w http.ResponseWriter, r *http.Request, h *host) {
 	to := next(r.FormValue("next"))
 	email, ok := parseEmail(r.FormValue("email"))
 	if !ok {
-		toForm(w, r, signinPath, to, errBadEmail)
+		h.toForm(w, r, signinPath, to, errBadEmail)
 		return
 	}
 	fail := func(err error) {
 		keepCodeEmail(w, r, email)
-		toForm(w, r, codePath, to, err)
+		h.toForm(w, r, codePath, to, err)
 	}
 	guess, ok := parseCode(r.FormValue("code"))
 	if !ok {
@@ -523,6 +526,18 @@ func (a *Auth) verifyCode(w http.ResponseWriter, r *http.Request, h *host) {
 	switch err := res.codeErr(); {
 	case err == nil:
 		remember(w, res.token, sessionLife)
+		if h.googleNeedsEmail && r.PostForm.Get("link") == googleKind {
+			s, ok, err := a.find(r.Context(), caller{host: h, token: res.token})
+			if err != nil {
+				panic(err)
+			}
+			if !ok {
+				toSignin(w, r, h, to)
+				return
+			}
+			a.startFlow(w, r, h, link, &s.id, to)
+			return
+		}
 		http.Redirect(w, r, to, http.StatusSeeOther)
 	case errors.Is(err, errDenied):
 		clearCodeEmail(w)

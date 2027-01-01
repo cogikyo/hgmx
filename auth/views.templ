@@ -21,20 +21,38 @@ templ continueRoot(to string, body templ.Component) {
 	</div>
 }
 
+templ codeForm(action, next string, link bool) {
+	<form
+		method="post"
+		action={ action }
+		if link {
+			hx-boost="false"
+		}
+	>
+		<input type="hidden" name="next" value={ next }/>
+		if link {
+			<input type="hidden" name="link" value="google"/>
+		}
+		{ children... }
+	</form>
+}
+
 templ signinBody(v SigninView) {
 	<h1>Sign in</h1>
 	if v.SignedIn != "" {
 		<p class="auth-note" data-ui="note">You're signed in as { v.SignedIn }. Sign in again to confirm it's you.</p>
 	}
 	if v.Codes {
-		<form method="post" action="/auth/code">
-			<input type="hidden" name="next" value={ v.Next }/>
+		if v.Link {
+			<p class="auth-note" data-ui="note">Confirm your email once with a code. Then choose the Google account to link.</p>
+		}
+		@codeForm(codePath, v.Next, v.Link) {
 			<label class="auth-field" data-ui="field">
 				<span>Email</span>
 				<input type="email" name="email" value={ v.Email } autocomplete="username webauthn" required autofocus/>
 			</label>
 			<button type="submit" class="auth-primary" data-ui="button" data-variant="primary">Email me a code</button>
-		</form>
+		}
 		<button type="button" class="auth-secondary" data-ui="button" data-variant="secondary" data-auth-passkey="login" data-next={ v.Next }>Sign in with a passkey</button>
 	} else {
 		<button type="button" class="auth-primary" data-ui="button" data-variant="primary" data-auth-passkey="login" data-next={ v.Next }>Sign in</button>
@@ -42,7 +60,7 @@ templ signinBody(v SigninView) {
 	if v.Pair {
 		<button type="button" data-ui="button" data-variant="secondary" data-auth-pair data-next={ v.Next }>Sign in with your phone</button>
 	}
-	if v.Google {
+	if v.Google && !v.Link {
 		<form method="post" action="/auth/google" hx-boost="false">
 			<input type="hidden" name="next" value={ v.Next }/>
 			<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Sign in with Google</button>
@@ -63,22 +81,29 @@ templ codeBody(v CodeView) {
 	} else {
 		<p class="auth-note" data-ui="note">If { v.Email } has an account here, we emailed it a sign-in link and a 6-digit code. They expire in 10 minutes.</p>
 	}
-	<form method="post" action="/auth/code/verify">
+	if v.Link {
+		<p class="auth-note" data-ui="note">Enter the code to sign in, then choose the Google account to link. The email link only signs you in.</p>
+	}
+	@codeForm(verifyPath, v.Next, v.Link) {
 		<input type="hidden" name="email" value={ v.Email }/>
-		<input type="hidden" name="next" value={ v.Next }/>
 		<label class="auth-field" data-ui="field">
 			<span>Code</span>
 			<input name="code" inputmode="numeric" autocomplete="one-time-code" required autofocus/>
 		</label>
-		<button type="submit" class="auth-primary" data-ui="button" data-variant="primary">Sign in</button>
-	</form>
+		<button type="submit" class="auth-primary" data-ui="button" data-variant="primary">
+			if v.Link {
+				Sign in and link Google
+			} else {
+				Sign in
+			}
+		</button>
+	}
 	@alert(v.Problem)
-	<form method="post" action="/auth/code">
+	@codeForm(codePath, v.Next, v.Link) {
 		<input type="hidden" name="email" value={ v.Email }/>
-		<input type="hidden" name="next" value={ v.Next }/>
 		<button type="submit" class="auth-secondary" data-ui="button" data-variant="secondary">Send a new code</button>
-	</form>
-	<a href={ templ.URL(signinPath + "?" + url.Values{"next": {v.Next}}.Encode()) }>Use a different email</a>
+	}
+	<a href={ templ.URL(formURL(signinPath, v.Next, v.Link, nil)) }>Use a different email</a>
 }
 
 templ linkBody(v LinkView) {
@@ -119,6 +144,9 @@ templ emailBody(v LinkView) {
 templ Account(v AccountView, zone *time.Location) {
 	<h1 data-auth-default-account>Account</h1>
 	@alert(v.Problem)
+	if v.Problem != "" && v.Next != accountPath {
+		<a href={ templ.URL(v.Next) }>Continue</a>
+	}
 	if v.Notice != "" {
 		<p class="auth-note" data-ui="note" role="status">{ v.Notice }</p>
 	}

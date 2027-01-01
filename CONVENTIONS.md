@@ -388,7 +388,7 @@ Follow the scaffold's `cmd/server/main.go`: register flags, dispatch subcommands
 ### Private Sites
 
 A private site serves its owners and any guests it invites; Operator mode has no sign-up.
-Its `auth.Host` uses `Mode: auth.Operator` with `Owners` from `auth.ParseOwners`, and leaves `Config.Google` and every `App.Google` unset.
+Its `auth.Host` uses `Mode: auth.Operator` with `Owners` from `auth.ParseOwners`, and leaves `Host.Google`, `Config.Google` and every `App.Google` unset.
 Set `server.Site.Gate` to the `Wrap` of the gate `a.Private()` returns, and do not call `a.Mount`; the gate serves auth's routes.
 The gate checks browser sessions in front of the whole mux; it is not a bearer RPC mount.
 The [auth package docs](https://pkg.go.dev/github.com/cogikyo/hgmx/auth#hdr-Enrollment_and_pairing) cover enrollment, pairing and the operator commands.

@@ -28,16 +28,26 @@ func (a *Auth) signin(w http.ResponseWriter, r *http.Request, h *host) {
 		return
 	}
 	q := r.URL.Query()
-	a.signinPage(w, r, h, http.StatusOK, next(q.Get("next")), problemText(q.Get("problem")))
+	a.signinPage(w, r, h, http.StatusOK, SigninView{
+		Next: next(q.Get("next")), Problem: problemText(q.Get("problem")),
+		Link: h.googleNeedsEmail && q.Get("link") == googleKind,
+	})
 }
 
-func toForm(w http.ResponseWriter, r *http.Request, path, next string, err error) {
+func formURL(path, next string, linkGoogle bool, err error) string {
 	q := url.Values{"next": {next}}
+	if linkGoogle {
+		q.Set("link", googleKind)
+	}
 	if err != nil {
 		q.Set("problem", problemName(err))
 	}
+	return path + "?" + q.Encode()
+}
+
+func (h *host) toForm(w http.ResponseWriter, r *http.Request, path, next string, err error) {
 	w.Header().Set("Cache-Control", "no-store")
-	http.Redirect(w, r, path+"?"+q.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, formURL(path, next, h.googleNeedsEmail && r.FormValue("link") == googleKind, err), http.StatusSeeOther)
 }
 
 func toAccount(w http.ResponseWriter, r *http.Request) {

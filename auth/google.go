@@ -95,13 +95,17 @@ type identity struct {
 	verified bool
 }
 
+func (h *host) googleAllowed(u User) bool {
+	return !h.googleNeedsEmail || u.Email != ""
+}
+
 func (a *Auth) startFlow(w http.ResponseWriter, r *http.Request, h *host, intent string, session *pg.ID, to string) {
 	db := a.db.WithContext(r.Context())
 	if err := a.sweep(db); err != nil {
 		panic(err)
 	}
 	state := token()
-	f := flow{ID: hash(state), Origin: h.origin, Provider: a.google.kind, Intent: intent, Verifier: oauth2.GenerateVerifier(), Nonce: token(), SessionID: session, Next: to, Expires: time.Now().Add(flowLife)}
+	f := flow{ID: hash(state), Origin: h.origin, Provider: h.google.kind, Intent: intent, Verifier: oauth2.GenerateVerifier(), Nonce: token(), SessionID: session, Next: to, Expires: time.Now().Add(flowLife)}
 	if err := db.Create(&f).Error; err != nil {
 		panic(err)
 	}
@@ -110,7 +114,7 @@ func (a *Auth) startFlow(w http.ResponseWriter, r *http.Request, h *host, intent
 		opts = append(opts, oauth2.SetAuthURLParam("prompt", "select_account"))
 	}
 	setCookie(w, flowCookie, state, flowLife)
-	c := a.google.config(h.origin)
+	c := h.google.config(h.origin)
 	a.continuePage(w, r, h, c.AuthCodeURL(state, opts...))
 }
 
@@ -128,7 +132,7 @@ func (a *Auth) takeFlow(w http.ResponseWriter, r *http.Request, h *host) (flow, 
 	if err := a.db.WithContext(r.Context()).Raw("DELETE FROM auth_flows WHERE id = ? AND origin = ? RETURNING *", hash(state), h.origin).Scan(&f).Error; err != nil {
 		panic(err)
 	}
-	return f, f.ID != nil && f.Provider == a.google.kind && time.Now().Before(f.Expires)
+	return f, f.ID != nil && f.Provider == h.google.kind && time.Now().Before(f.Expires)
 }
 
 func (p *provider) identify(ctx context.Context, f flow, code string) (identity, error) {
@@ -213,7 +217,7 @@ func (a *Auth) enterGoogle(ctx context.Context, c caller, id identity) (verified
 				return err
 			}
 		} else {
-			if c.host.mode != Open {
+			if c.host.googleNeedsEmail || c.host.mode != Open {
 				v.verdict = unknown
 				return nil
 			}
@@ -231,7 +235,7 @@ func (a *Auth) enterGoogle(ctx context.Context, c caller, id identity) (verified
 				return err
 			}
 		}
-		if !c.host.admits(v.user) {
+		if !c.host.googleAllowed(v.user) || !c.host.admits(v.user) {
 			v.verdict = denied
 			return errDenied
 		}
@@ -259,6 +263,9 @@ func (a *Auth) linkGoogle(ctx context.Context, c caller, s session, from *pg.ID,
 		cur, err := a.live(tx, c, u.ID)
 		if err != nil || cur.id != s.id || !cur.recent() {
 			return err
+		}
+		if !c.host.googleAllowed(u) {
+			return errDenied
 		}
 		user, found, err := owner(tx, googleKind, id.subject)
 		if err != nil {
@@ -297,7 +304,7 @@ func (a *Auth) googleSignin(w http.ResponseWriter, r *http.Request, h *host) {
 	to := next(r.FormValue("next"))
 	if !h.begins.allow(clientip.From(r)) {
 		status, text := shown(errThrottled)
-		a.signinPage(w, r, h, status, to, text)
+		a.signinPage(w, r, h, status, SigninView{Next: to, Problem: text})
 		return
 	}
 	a.startFlow(w, r, h, signin, nil, to)
@@ -321,28 +328,36 @@ func (a *Auth) googleLink(w http.ResponseWriter, r *http.Request, h *host) {
 func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 	f, ok := a.takeFlow(w, r, h)
 	if !ok {
-		a.signinPage(w, r, h, http.StatusBadRequest, accountPath, "Google sign-in took too long or started in another browser. Try again.")
+		a.signinPage(w, r, h, http.StatusBadRequest, SigninView{Next: accountPath, Problem: "Google sign-in took too long or started in another browser. Try again."})
 		return
 	}
 	fail := func(status int, msg string) {
 		if f.Intent == signin {
-			a.signinPage(w, r, h, status, f.Next, msg)
+			a.signinPage(w, r, h, status, SigninView{Next: f.Next, Problem: msg})
 			return
 		}
-		s, ok := a.signedIn(w, r, h, accountPath)
+		s, ok := a.signedIn(w, r, h, f.Next)
 		if !ok {
 			return
 		}
-		a.accountPage(w, r, h, s, status, msg)
+		a.renderAccount(w, r, h, s, status, f.Next, msg, "")
 	}
 	q := r.URL.Query()
 	if q.Get("error") != "" {
+		if f.Intent == link && h.googleNeedsEmail {
+			fail(http.StatusBadRequest, "Google wasn't linked. You're still signed in.")
+			return
+		}
 		fail(http.StatusBadRequest, "Google sign-in wasn't completed. Try again.")
 		return
 	}
-	id, err := a.google.identify(r.Context(), f, q.Get("code"))
+	id, err := h.google.identify(r.Context(), f, q.Get("code"))
 	if err != nil {
 		slog.WarnContext(r.Context(), "auth: google sign-in failed", "err", err)
+		if f.Intent == link && h.googleNeedsEmail {
+			fail(http.StatusBadGateway, "Google wasn't linked. Try again.")
+			return
+		}
 		fail(http.StatusBadGateway, "Google sign-in didn't work. Try again.")
 		return
 	}
@@ -355,7 +370,8 @@ func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 		}
 		switch v {
 		case accepted:
-			toAccount(w, r)
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, f.Next, http.StatusSeeOther)
 		case denied:
 			a.forbid(w, r, h, u)
 		case taken:
@@ -378,6 +394,16 @@ func (a *Auth) googleCallback(w http.ResponseWriter, r *http.Request, h *host) {
 	case denied:
 		a.forbid(w, r, h, v.user)
 	case unknown:
+		if h.googleNeedsEmail {
+			if email, ok := parseEmail(id.email); id.verified && ok {
+				setCodeEmail(w, email)
+			} else {
+				clearCodeEmail(w)
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			http.Redirect(w, r, formURL(signinPath, f.Next, true, nil), http.StatusSeeOther)
+			return
+		}
 		fail(http.StatusForbidden, "No account here uses that Google account. Sign in another way, then link Google from your account page.")
 	case taken:
 		fail(http.StatusConflict, "An account here already uses "+id.email+". Sign in the way you usually do, then link Google from your account page.")

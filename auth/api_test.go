@@ -85,6 +85,10 @@ func appConfig() Config {
 }
 
 func newRig(t *testing.T, interceptors ...connect.ServerInterceptor) *rig {
+	return configuredRig(t, appConfig(), interceptors...)
+}
+
+func configuredRig(t *testing.T, cfg Config, interceptors ...connect.ServerInterceptor) *rig {
 	t.Setenv("PGDATABASE", "pgtest")
 	db := pgtest.Open(t)
 	if err := migrate.Command(t.Context(), db, []migrate.Track{Track}, []string{"up"}, io.Discard); err != nil {
@@ -92,7 +96,7 @@ func newRig(t *testing.T, interceptors ...connect.ServerInterceptor) *rig {
 	}
 	q := mail.NewQueue(&outbox{}, 64, slog.New(slog.DiscardHandler))
 	t.Cleanup(func() { q.Close(context.Background()) })
-	a, err := New(db, q, appConfig())
+	a, err := New(db, q, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,6 +455,9 @@ func TestNativePasskeyOrigin(t *testing.T) {
 	g.want(g.nativeAdd(android, atok, k, apkOrigin), "")
 	g.want(g.nativeLogin(android, android, apexHost, k, apkOrigin), "")
 	g.want(g.nativeLogin(android, android, apexHost, k, apex), "unauthenticated")
+	if r := g.browserLogin(k, apex); r.status != 204 || renewed(&http.Response{Header: r.header}) == nil {
+		t.Fatalf("browser login: %d, want 204 with session cookie", r.status)
+	}
 	if r := g.browserLogin(k, apkOrigin); r.status == 204 {
 		t.Fatal("browser login accepted an Android origin")
 	}
@@ -526,6 +533,15 @@ func TestSigninFailuresMatch(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestNativeHostGoogle(t *testing.T) {
+	c := appConfig()
+	c.Hosts[0].Google = buyerConfig().Hosts[0].Google
+	g := configuredRig(t, c)
+	ios := meta(iosID, 10)
+	token := func(n string) string { return g.idToken(webClient, iosClient, n, time.Now().Add(time.Hour), "") }
+	g.want(g.googleSignin(ios, token), "not_found")
 }
 
 func TestNativeGoogleAudience(t *testing.T) {
