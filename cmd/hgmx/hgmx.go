@@ -158,7 +158,7 @@ var credentialsCheckCobraCmd = &cobra.Command{
 
 var updateCobraCmd = &cobra.Command{
 	Use:   "update",
-	Short: "Updates the site's hgmx library, tool and agent skills to master, or to the newest tag on the public ring",
+	Short: "Updates the site's hgmx library, tool and agent skills to its target: master, a dedicated branch, or the public ring's newest tag",
 	Args:  cobra.NoArgs,
 	Run: func(cmd *cobra.Command, args []string) {
 		os.Exit(updateCmd())

@@ -14,11 +14,19 @@ import (
 	"golang.org/x/mod/semver"
 )
 
+type hgmxTrack int
+
+const (
+	trackMaster hgmxTrack = iota
+	trackPublic
+	trackShop
+)
+
 func (a *audit) hgmx() {
 	if a.site.mod.Module.Mod.Path == hgmxPath {
 		return
 	}
-	public, bad := a.site.ring()
+	track, bad := a.site.ring()
 	version, dups := a.site.hgmxPin()
 	for _, f := range slices.Concat(bad, dups) {
 		a.report(f)
@@ -39,15 +47,15 @@ func (a *audit) hgmx() {
 	}
 	latest, err := latestHgmx(context.Background())
 	if err == nil {
-		err = a.hgmxLatest(latest, public, version)
+		err = a.hgmxLatest(latest, track, version)
 	}
 	if err != nil {
 		// Keep offline site work possible when the ring's target cannot be resolved.
-		newLogger(logLevel, os.Stderr).Warn("Could not resolve "+targetName(public)+"; skipping hgmx-latest", slog.String("error", err.Error()))
+		newLogger(logLevel, os.Stderr).Warn("Could not resolve "+targetName(track)+"; skipping hgmx-latest", slog.String("error", err.Error()))
 	}
 }
 
-func (s site) ring() (public bool, bad []finding) {
+func (s site) ring() (track hgmxTrack, bad []finding) {
 	module := s.mod.Module.Syntax
 	above := map[int]string{}
 	for _, c := range module.Before {
@@ -76,12 +84,20 @@ func (s site) ring() (public bool, bad []finding) {
 		case ring > 0:
 			f.msg = fmt.Sprintf("second ring line; line %d declares the ring", ring)
 		default:
-			ring, public = n, tok == "//hgmx:ring public"
+			ring = n
+			if tok == "//hgmx:ring public" {
+				track = trackPublic
+			} else {
+				track = trackMaster
+			}
 			continue
 		}
 		bad = append(bad, f)
 	}
-	return public, bad
+	if ring == 0 && s.mod.Module.Mod.Path == shopModule {
+		track = trackShop
+	}
+	return track, bad
 }
 
 func (s site) hgmxPin() (version string, dups []finding) {
@@ -105,11 +121,15 @@ func (s site) hgmxPin() (version string, dups []finding) {
 	return first.Mod.Version, nil
 }
 
-func targetName(public bool) string {
-	if public {
+func targetName(t hgmxTrack) string {
+	switch t {
+	case trackPublic:
 		return "hgmx's newest tag"
+	case trackShop:
+		return "hgmx branch " + shopBranch
+	default:
+		return "hgmx master"
 	}
-	return "hgmx master"
 }
 
 func (r hgmxRefs) newest() string {
@@ -122,15 +142,30 @@ func (r hgmxRefs) newest() string {
 	return newest
 }
 
-func (r hgmxRefs) target(public bool, required string) (rev string, behind bool, err error) {
-	if !public {
+var errMissingShopBranch = errors.New("git ls-remote: missing refs/heads/" + shopBranch)
+
+func (r hgmxRefs) target(t hgmxTrack, required string) (rev string, behind bool, err error) {
+	switch t {
+	case trackShop:
+		if r.shop == "" {
+			return "", false, errMissingShopBranch
+		}
+		return r.shop[:12], !r.onShop(required), nil
+	case trackPublic:
+		if r.master == "" {
+			return "", false, errors.New("git ls-remote: missing refs/heads/master")
+		}
+		tag := r.newest()
+		if tag == "" {
+			return "", false, errors.New("hgmx has no semver tag")
+		}
+		return tag, semver.Compare(tag, required) > 0, nil
+	default:
+		if r.master == "" {
+			return "", false, errors.New("git ls-remote: missing refs/heads/master")
+		}
 		return r.master[:12], !r.current(required), nil
 	}
-	tag := r.newest()
-	if tag == "" {
-		return "", false, errors.New("hgmx has no semver tag")
-	}
-	return tag, semver.Compare(tag, required) > 0, nil
 }
 
 func (r hgmxRefs) current(version string) bool {
@@ -140,18 +175,35 @@ func (r hgmxRefs) current(version string) bool {
 	return r.tags[version] == r.master
 }
 
-func (a *audit) hgmxLatest(latest hgmxRefs, public bool, v string) error {
-	rev, behind, err := latest.target(public, v)
+func (r hgmxRefs) onShop(version string) bool {
+	rev, err := module.PseudoVersionRev(version)
+	return err == nil && rev == r.shop[:12]
+}
+
+func (a *audit) hgmxLatest(latest hgmxRefs, t hgmxTrack, v string) error {
+	rev, behind, err := latest.target(t, v)
+	if errors.Is(err, errMissingShopBranch) {
+		a.report(finding{
+			file: "go.mod",
+			rule: ruleHgmxLatest,
+			msg:  fmt.Sprintf("site requires hgmx %s; branch %s was not found on remote", v, shopBranch),
+			fix:  "confirm with the hgmx maintainer that branch " + shopBranch + " exists on the remote",
+		})
+		return nil
+	}
 	if err != nil {
 		return err
 	}
 	f := finding{file: "go.mod", rule: ruleHgmxLatest}
 	switch {
-	case behind && public:
+	case behind && t == trackPublic:
 		f.msg = fmt.Sprintf("site requires hgmx %s; the public ring's newest tag is %s", v, rev)
+	case behind && t == trackShop:
+		f.msg = fmt.Sprintf("site requires hgmx %s; branch %s resolves to %s", v, shopBranch, rev)
+		f.fix = "run GOWORK=off go run " + hgmxTool + "@" + shopBranch + " update"
 	case behind:
 		f.msg = fmt.Sprintf("site requires hgmx %s; master resolves to %s", v, rev)
-	case public && module.IsPseudoVersion(v):
+	case t == trackPublic && module.IsPseudoVersion(v):
 		f.msg = fmt.Sprintf("site requires untagged hgmx %s; the public ring's newest tag is %s", v, rev)
 		f.fix = fmt.Sprintf("pin %s and drop code needing newer hgmx, or wait for the next tag", rev)
 	default:

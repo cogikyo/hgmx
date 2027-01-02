@@ -24,8 +24,10 @@ import (
 )
 
 const (
-	hgmxPath = "github.com/cogikyo/hgmx"
-	hgmxTool = hgmxPath + "/cmd/hgmx"
+	hgmxPath   = "github.com/cogikyo/hgmx"
+	hgmxTool   = hgmxPath + "/cmd/hgmx"
+	shopModule = "github.com/cogikyo/alrodriguez.studio"
+	shopBranch = "alrodriguez-studio"
 )
 
 func moduleEnv() []string {
@@ -34,13 +36,14 @@ func moduleEnv() []string {
 
 type hgmxRefs struct {
 	master string
+	shop   string
 	tags   map[string]string
 }
 
 func latestHgmx(ctx context.Context) (hgmxRefs, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "ls-remote", "https://"+hgmxPath, "refs/heads/master", "refs/tags/*")
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", "https://"+hgmxPath, "refs/heads/master", "refs/heads/"+shopBranch, "refs/tags/*")
 	cmd.Env = moduleEnv()
 	cmd.WaitDelay = 100 * time.Millisecond
 	var stderr bytes.Buffer
@@ -69,8 +72,12 @@ func parseHgmxRefs(out string) (hgmxRefs, error) {
 			return hgmxRefs{}, fmt.Errorf("git ls-remote: invalid object %q: %w", fields[0], err)
 		}
 		commit, ref := fields[0], fields[1]
-		if ref == "refs/heads/master" {
+		switch ref {
+		case "refs/heads/master":
 			refs.master = commit
+			continue
+		case "refs/heads/" + shopBranch:
+			refs.shop = commit
 			continue
 		}
 		if tag, ok := strings.CutPrefix(ref, "refs/tags/"); ok {
@@ -80,9 +87,6 @@ func parseHgmxRefs(out string) (hgmxRefs, error) {
 				refs.tags[tag] = commit
 			}
 		}
-	}
-	if refs.master == "" {
-		return hgmxRefs{}, errors.New("git ls-remote: missing refs/heads/master")
 	}
 	return refs, nil
 }
@@ -153,7 +157,7 @@ func updateCmd() int {
 	if len(replaces) > 0 {
 		return 1
 	}
-	public, bad := s.ring()
+	track, bad := s.ring()
 	for _, f := range bad {
 		log.Error("Refusing to update with an invalid ring line; "+cmp.Or(f.fix, f.rule.fix),
 			slog.String("file", f.file), slog.Int("line", f.line), slog.String("problem", f.msg))
@@ -171,15 +175,15 @@ func updateCmd() int {
 	defer stop()
 	latest, err := latestHgmx(ctx)
 	if err != nil {
-		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
+		log.Error("Could not resolve "+targetName(track)+"; update aborted", slog.String("error", err.Error()))
 		return 1
 	}
-	rev, behind, err := latest.target(public, version)
+	rev, behind, err := latest.target(track, version)
 	if err != nil {
-		log.Error("Could not resolve "+targetName(public)+"; update aborted", slog.String("error", err.Error()))
+		log.Error("Could not resolve "+targetName(track)+"; update aborted", slog.String("error", err.Error()))
 		return 1
 	}
-	if public && !behind {
+	if track == trackPublic && !behind {
 		log.Info("hgmx " + old + " is already at or above the newest tag " + rev + "; go.mod unchanged")
 		before := skillTree(s)
 		if err := syncSkills(ctx, log, s, append(moduleEnv(), "GOFLAGS="+readonly)); err != nil {
@@ -191,14 +195,18 @@ func updateCmd() int {
 		}
 		return 0
 	}
-	if !public {
+	if track != trackPublic {
 		target, err := hgmxVersion(ctx, rev)
 		if err != nil {
-			log.Error("Could not resolve hgmx master commit's module version; update aborted", slog.String("commit", rev), slog.String("error", err.Error()))
+			log.Error("Could not resolve "+targetName(track)+" commit's module version; update aborted", slog.String("commit", rev), slog.String("error", err.Error()))
 			return 1
 		}
 		if semver.Compare(target, version) < 0 {
-			log.Error("Refusing to downgrade hgmx", slog.String("current", old), slog.String("target", target), slog.String("master", rev))
+			if track == trackShop {
+				log.Error("Refusing to downgrade hgmx", slog.String("current", old), slog.String("target", target), slog.String("branch", shopBranch), slog.String("commit", rev))
+			} else {
+				log.Error("Refusing to downgrade hgmx", slog.String("current", old), slog.String("target", target), slog.String("master", rev))
+			}
 			return 1
 		}
 	}
@@ -258,8 +266,14 @@ func updateCmd() int {
 		log.Error("Failed to read updated go.mod", slog.String("error", err.Error()))
 		return 1
 	}
+	now, _ := updated.hgmxPin()
+	if track == trackShop && !latest.onShop(now) {
+		restore()
+		log.Error("Update resolved hgmx to a version branch "+shopBranch+" rejects; go.mod must pin its tip pseudo-version",
+			slog.String("version", cmp.Or(now, "(none)")), slog.String("branch", shopBranch), slog.String("commit", rev))
+		return 1
+	}
 	s = updated
-	now, _ := s.hgmxPin()
 	log.Info("hgmx " + old + " → " + now)
 	if err := syncSkills(ctx, log, s, moduleEnv()); err != nil {
 		log.Error("Skill sync failed after the update; resolve the files above, then run go tool hgmx skills", slog.String("error", err.Error()))

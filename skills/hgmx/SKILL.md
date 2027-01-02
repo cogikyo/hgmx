@@ -46,7 +46,7 @@ Under a `go.work` that includes a local hgmx, plain `go tool hgmx` runs that che
 
 1. Run **`GOWORK=off go tool hgmx check`** to find the current failures.
    It checks contracts, generation, runtime pins, site rules, credentials, format, vet, build and tests without writing fixes; contracts and pins run only when present.
-2. Keep the site on **its ring's hgmx target**: master, or the newest tag when `go.mod` declares `//hgmx:ring public`.
+2. Keep the site on **its ring's hgmx target**: master, the newest tag when `go.mod` declares `//hgmx:ring public`, or its dedicated hgmx branch (`alrodriguez-studio` for `github.com/cogikyo/alrodriguez.studio` with no ring line).
    When `hgmx-latest` reports the site behind, report it; run `GOWORK=off go tool hgmx update` only when the bump is part of the approved work.
    Update moves the library and tool to that target, tidies modules and re-syncs skills.
    A failed remote lookup makes the latest-version check warn and skip, so an offline pass does not prove currency.

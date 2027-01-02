@@ -702,9 +702,10 @@ It never writes fixes into the site, though Go and its generators may fill their
 
 ### hgmx: Latest
 
-**A site follows hgmx master unless its `go.mod` declares the public ring, which follows hgmx's newest tag.**
+**A site follows hgmx master unless `go.mod` declares `//hgmx:ring public` (newest tag) or the site has a dedicated branch.**
 The newest tag is the highest canonical semver tag, prereleases included; tags with build metadata are ignored.
 An internal site fails unless `go.mod` pins master's commit; a public site fails on a pseudo-version or anything below the newest tag.
+A dedicated-branch site fails unless `go.mod` pins a pseudo-version whose revision matches the branch tip (never tags, older commits, or master), or if a successful lookup does not find the branch.
 An hgmx `replace` in `go.mod` fails this rule; develop against a local checkout with `go.work` instead.
 If `go.mod` requires hgmx more than once, delete the extra requirement by hand; `go mod tidy` keeps the highest.
 
@@ -712,7 +713,7 @@ If `go.mod` requires hgmx more than once, delete the extra requirement by hand; 
 It moves the site's pin, so run it as an approved change rather than a side effect of other work.
 
 **A successful update does not prove the site is current.**
-It logs the resulting version without comparing it with the target.
+On master and the public ring, it logs the resulting version without comparing it with the target; on a dedicated branch, it restores `go.mod` and `go.sum` and fails if the resolved pin is not a pseudo-version for the branch tip's revision.
 A public site already at or above the newest tag keeps `go.mod`, so a pseudo-version there still fails this rule.
 A failed skill sync leaves the module bump in place; rerun update or `go tool hgmx skills`.
 Read the version in `go.mod`, run `go tool hgmx gen` if templ changed, then run `go tool hgmx check`.
@@ -722,10 +723,12 @@ Read the version in `go.mod`, run `go tool hgmx gen` if templ changed, then run 
 **A site declares its ring with one comment line above the `module` line in `go.mod`.**
 The line is exactly `//hgmx:ring public` or `//hgmx:ring internal`, apart from surrounding spaces.
 It may sit among other comment lines above `module`, but no blank line may separate it from `module`.
-A `go.mod` with no `hgmx:ring` text is on the internal ring, and a public site pins only tags.
+Without `hgmx:ring` text, a site follows master, except `github.com/cogikyo/alrodriguez.studio`, which follows `refs/heads/alrodriguez-studio` unless it sets an explicit `public` or `internal` ring line.
+A public site pins only tags.
 Any other `hgmx:ring` text is a finding `//hgmx:ignore` cannot silence, and `update` refuses to run.
-The line sits above `module` because `go get` and `go mod tidy` keep comments there; a public site that lost it would move to master.
+The line sits above `module` because `go get` and `go mod tidy` keep comments there; a public site that lost it would fall back to its module's default target.
 A site whose pin predates ring support makes its first move with `go run github.com/cogikyo/hgmx/cmd/hgmx@<tag> update`, since its own `update` would move it to master.
+`github.com/cogikyo/alrodriguez.studio` moves onto its branch with `GOWORK=off go run github.com/cogikyo/hgmx/cmd/hgmx@alrodriguez-studio update`; never rewrite `alrodriguez-studio` once published (land shop work linearly and cherry-pick master fixes onto it).
 Holding a site back is fleet policy, not a ring, and a held site's own `check` still reports it behind.
 
 ### hgmx: Tool

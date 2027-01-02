@@ -29,13 +29,13 @@ type rule struct {
 var (
 	ruleHgmxLatest = &rule{
 		"hgmx-latest",
-		"a site stays on hgmx master, or on hgmx's newest tag when a //hgmx:ring public line sits directly above module in go.mod; the public ring pins only tags",
-		"run go tool hgmx update, which moves the site to master or, on the public ring, to the newest tag",
+		"a site stays on hgmx master, on hgmx's newest tag when a //hgmx:ring public line sits directly above module in go.mod, or on its dedicated hgmx branch; the public ring pins only tags",
+		"run go tool hgmx update, which moves the site to master, to its dedicated branch, or on the public ring to the newest tag",
 	}
 	ruleHgmxRing = &rule{
 		"hgmx-ring",
 		"the ring is one //hgmx:ring public or //hgmx:ring internal line directly above module, where go get and go mod tidy keep it",
-		"keep one //hgmx:ring public line directly above module and delete any other hgmx:ring text; delete it all to follow master",
+		"keep one //hgmx:ring public or //hgmx:ring internal line directly above module and delete any other hgmx:ring text; delete it all to follow the default target",
 	}
 	ruleHgmxTool = &rule{
 		"hgmx-tool",

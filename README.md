@@ -36,7 +36,7 @@ A site still on the deprecated step path switches only when [the switch prerequi
 Run every command from the site's module root through `go tool hgmx`; there is no justfile.
 `go tool hgmx help` lists the commands, and [Layout: No Justfile](CONVENTIONS.md#layout-no-justfile) says what `check` skips.
 
-`update` targets hgmx master, or hgmx's newest tag when `go.mod` declares `//hgmx:ring public`; see [hgmx: Ring](CONVENTIONS.md#hgmx-ring).
+`update` moves hgmx to the site's target; see [hgmx: Latest](CONVENTIONS.md#hgmx-latest) and [hgmx: Ring](CONVENTIONS.md#hgmx-ring).
 `check` compares generated output to the tree without writing.
 `shot <path>` saves signed-in phone and desktop screenshots from a throwaway run of a private site; it needs Chromium and Postgres on PATH.
 Commit `credentials.json` even for zero-secret sites; see [credential wiring and live checks](CONVENTIONS.md#hgmx-credentials).
